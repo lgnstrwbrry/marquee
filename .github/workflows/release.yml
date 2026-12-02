@@ -50,7 +50,10 @@ jobs:
         run: sed -i "s#__UPDATE_REPO__#${GITHUB_REPOSITORY}#" image/stage-marquee/01-marquee/files/appliance.env
       - name: Random, never-published password for the (SSH key-only) admin account
         id: pw
-        run: echo "pw=$(openssl rand -base64 32)" >> "$GITHUB_OUTPUT"
+        run: |
+          PW="$(openssl rand -base64 32)"
+          echo "::add-mask::${PW}"            # keep it out of every later log line
+          echo "pw=${PW}" >> "$GITHUB_OUTPUT"
       - uses: usimd/pi-gen-action@v2
         id: build
         with:
@@ -63,7 +66,7 @@ jobs:
           password: ${{ steps.pw.outputs.pw }}
           disable-first-boot-user-rename: 1
           enable-ssh: 0
-          pubkey-only-ssh: 1
+          pubkey-only-ssh: 0             # key-only SSH is enforced by the stage (no key exists at build time)
           enable-cloud-init: 1
           locale: en_US.UTF-8
           keyboard-keymap: us
@@ -73,6 +76,7 @@ jobs:
           compression: xz
           compression-level: 6
           increase-runner-disk-size: true
+          verbose-output: true           # show pi-gen's own errors in the log
       - name: Imager repository file
         run: |
           IMG="${{ steps.build.outputs.image-path }}"
