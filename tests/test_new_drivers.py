@@ -1,0 +1,301 @@
+import asyncio
+
+import httpx
+import pytest
+
+from marquee.config import DeviceConfig
+from marquee.drivers import DriverError, get_driver_class
+from marquee.drivers.integra import encode, read_message
+from marquee.drivers.ir import BroadlinkIRDriver, GlobalCacheIRDriver, _decode_code
+from marquee.drivers.ir_codes import jvc_timings, parse_generated, to_broadlink, to_sendir_params
+
+
+def make(type_: str, **opts):
+    return get_driver_class(type_)(DeviceConfig(id="dev", type=type_, **opts))
+
+
+async def wait_until(pred, timeout=3.0):
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while loop.time() < end:
+        if pred():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("condition not met")
+
+
+# --- JVC (LAN) ------------------------------------------------------------------
+
+class FakeJVC:
+    def __init__(self, password=""):
+        self.password = password
+        self.power = b"0"
+        self.input = b"6"
+        self.ops: list[bytes] = []
+
+    async def start(self):
+        self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+
+    async def close(self):
+        self.server.close()
+        await self.server.wait_closed()
+
+    async def handle(self, reader, writer):
+        writer.write(b"PJ_OK")
+        await writer.drain()
+        req = await reader.read(64)
+        expected = b"PJREQ" + (b"_" + self.password.encode() if self.password else b"")
+        if req != expected:
+            writer.write(b"PJNAK")
+            await writer.drain()
+            writer.close()
+            return
+        writer.write(b"PJACK")
+        await writer.drain()
+        pkt = await reader.readuntil(b"\n")
+        header, cmd, data = pkt[0], pkt[3:5], pkt[5:-1]
+        writer.write(b"\x06\x89\x01" + cmd + b"\n")
+        if header == 0x3F:
+            value = {b"PW": self.power, b"IP": self.input}.get(cmd, b"0")
+            writer.write(b"\x40\x89\x01" + cmd + value + b"\n")
+        else:
+            self.ops.append(cmd + data)
+            if cmd == b"PW":
+                self.power = b"1" if data == b"1" else b"2"
+            elif cmd == b"IP":
+                self.input = data
+        await writer.drain()
+        writer.close()
+
+
+@pytest.mark.parametrize("password", ["", "secret123"])
+async def test_jvc_lan(password):
+    pj = FakeJVC(password)
+    await pj.start()
+    try:
+        d = make("jvc", host="127.0.0.1", port=pj.port, password=password)
+        await d.refresh()
+        assert d.state["power"] == "off"
+        await d.execute("power_on")
+        await d.refresh()
+        assert d.state["power"] == "on" and d.state["input"] == "hdmi1"
+        await d.execute("set_input", input="hdmi2")
+        await d.execute("menu")
+        await d.execute("picture_mode", mode="natural")
+        await d.execute("power_off")
+        assert pj.ops == [b"PW1", b"IP7", b"RC732E", b"PMPM03", b"PW0"]
+        assert d.state["power"] == "cooling"
+    finally:
+        await pj.close()
+
+
+async def test_jvc_wrong_password():
+    pj = FakeJVC("right")
+    await pj.start()
+    try:
+        d = make("jvc", host="127.0.0.1", port=pj.port, password="wrong")
+        with pytest.raises(DriverError, match="PJNAK|password"):
+            await d.refresh()
+    finally:
+        await pj.close()
+
+
+# --- Integra eISCP --------------------------------------------------------------
+
+class FakeIntegra:
+    def __init__(self):
+        self.state = {"PWR": "00", "MVL": "50", "AMT": "00", "SLI": "10", "HDO": "01", "LMD": "00"}
+        self.received: list[str] = []
+        self.writers = []
+
+    async def start(self):
+        self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+
+    async def close(self):
+        for w in self.writers:
+            w.close()
+        self.server.close()
+        await self.server.wait_closed()
+
+    def push(self, msg):
+        for w in self.writers:
+            # real receivers terminate with EOF CR LF
+            data = f"!1{msg}\x1a\r\n".encode()
+            w.write(b"ISCP" + (16).to_bytes(4, "big") + len(data).to_bytes(4, "big") + b"\x01\x00\x00\x00" + data)
+
+    async def handle(self, reader, writer):
+        self.writers.append(writer)
+        try:
+            while True:
+                msg = await read_message(reader)
+                self.received.append(msg)
+                cmd, val = msg[:3], msg[3:]
+                if val == "QSTN":
+                    self.push(cmd + self.state.get(cmd, "N/A"))
+                elif cmd == "MVL" and val == "UP":
+                    self.state["MVL"] = f"{int(self.state['MVL'], 16) + 1:02X}"
+                    self.push("MVL" + self.state["MVL"])
+                else:
+                    self.state[cmd] = val
+                    self.push(msg)
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+
+
+def test_eiscp_encoding():
+    pkt = encode("PWR01")
+    assert pkt[:4] == b"ISCP" and pkt[4:8] == (16).to_bytes(4, "big")
+    assert pkt[8:12] == (8).to_bytes(4, "big") and pkt[12] == 1 and pkt[16:] == b"!1PWR01\r"
+
+
+async def test_integra_driver():
+    avr = FakeIntegra()
+    await avr.start()
+    d = make("integra", host="127.0.0.1", port=avr.port, max_volume=60,
+             inputs={"appletv": "11", "zidoo": "10"})
+    try:
+        await d.start()
+        await d.refresh()
+        await wait_until(lambda: d.state.get("power") == "off" and d.state.get("input") == "zidoo")
+        assert d.state["volume"] == 40.0  # 0x50 = 80 half-steps
+        await d.execute("power_on")
+        await d.execute("set_input", input="appletv")
+        await d.execute("set_volume", level=75)  # clamped to 60 -> 120 = 0x78
+        await d.execute("hdmi_output", output="sub")
+        await wait_until(lambda: avr.state["MVL"] == "78" and avr.state["SLI"] == "11" and avr.state["HDO"] == "02")
+        await d.execute("volume_up")
+        await wait_until(lambda: d.state["volume"] == 60.5)
+        avr.push("AMT01")
+        await wait_until(lambda: d.state["muted"] is True)
+        assert d.state["hdmi_output"] == "sub"
+    finally:
+        await d.stop()
+        await avr.close()
+
+
+# --- Zidoo --------------------------------------------------------------------
+
+async def test_zidoo():
+    awake = {"on": False}
+    keys = []
+
+    def handler(req: httpx.Request):
+        if not awake["on"]:
+            raise httpx.ConnectError("down")
+        if req.url.path.endswith("/getModel"):
+            return httpx.Response(200, json={"status": 200, "model": "Z9X"})
+        if req.url.path.endswith("/sendkey"):
+            keys.append(req.url.params["key"])
+            return httpx.Response(200, json={"status": 200})
+        return httpx.Response(200, json={"status": 200, "video": {"title": "Dune", "status": 1}})
+
+    d = make("zidoo", host="z", wake_timeout=3)
+    d.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await d.refresh()
+    assert d.state["power"] == "off"
+
+    async def wake():
+        await asyncio.sleep(0.5)
+        awake["on"] = True
+
+    asyncio.create_task(wake())
+    await d.execute("power_on")
+    assert d.state["power"] == "on" and d.state["model"] == "Z9X"
+    await d.refresh()
+    assert d.state["title"] == "Dune" and d.state["playing"] is True
+    await d.execute("select")
+    await d.execute("play_pause")
+    await d.execute("power_off")
+    assert keys == ["Key.Ok", "Key.MediaPlay", "Key.PowerOn.Standby"]
+
+
+# --- LG webOS (fake aiowebostv client) -------------------------------------------
+
+class FakeState:
+    def __init__(self):
+        self.is_on = True
+        self.current_app_id = "com.webos.app.hdmi2"
+        self.volume = 12
+        self.muted = False
+
+
+class FakeWebOs:
+    def __init__(self):
+        self.tv_state = FakeState()
+        self.calls = []
+        self.connected = False
+        self.client_key = "k"
+
+    async def register_state_update_callback(self, cb):
+        self.cb = cb
+
+    async def connect(self):
+        self.connected = True
+
+    def is_connected(self):
+        return self.connected
+
+    async def disconnect(self):
+        self.connected = False
+
+    def __getattr__(self, name):
+        async def call(*a):
+            self.calls.append((name, *a))
+            if name == "power_off":
+                self.tv_state.is_on = False
+        return call
+
+
+async def test_webos_driver():
+    d = make("webos", host="tv", client_key="k", inputs={"avr": "HDMI_2"}, apps={"netflix": "netflix"})
+    fake = FakeWebOs()
+    d._make_client = lambda: fake
+    await d.refresh()
+    assert d.state["power"] == "on" and d.state["input"] == "avr" and d.state["volume"] == 12
+    await d.execute("set_input", input="avr")
+    await d.execute("launch_app", app="netflix")
+    await d.execute("select")
+    await d.execute("power_off")
+    assert ("set_input", "HDMI_2") in fake.calls
+    assert ("launch_app", "netflix") in fake.calls
+    assert ("button", "ENTER") in fake.calls
+    assert d.state["power"] == "off"
+
+
+# --- Generated IR codes ----------------------------------------------------------
+
+def test_jvc_ir_generation():
+    t = jvc_timings(0x73, 0x05, repeats=0)
+    assert t[:2] == [8400, 4200]
+    bits = [1 if t[i] == 1574 else 0 for i in range(3, 3 + 32, 2)]
+    addr = sum(b << i for i, b in enumerate(bits[:8]))
+    cmd = sum(b << i for i, b in enumerate(bits[8:]))
+    assert (addr, cmd) == (0x73, 0x05)
+    assert len(jvc_timings(0x73, 0x05)) == len(t) + 2 * (len(t) - 2)
+
+
+def test_generated_codes_for_blasters():
+    t = parse_generated("jvc:73:06")
+    pkt = to_broadlink(t)
+    assert pkt[0] == 0x26 and int.from_bytes(pkt[2:4], "little") == len(pkt) - 4
+    assert _decode_code("jvc:73:06") == pkt
+    params = to_sendir_params(t).split(",")
+    assert params[:3] == ["38000", "1", "1"] and len(params[3:]) % 2 == 0
+    assert parse_generated("JgBQAAAB") is None
+
+
+async def test_ir_code_sequences():
+    class FakeGC(GlobalCacheIRDriver):
+        async def send_code(self, code):
+            self.sent.append(code)
+
+    d = FakeGC(DeviceConfig(id="pj", type="globalcache_ir", host="gc", sequence_delay=0.01,
+                            codes={"power_on": "jvc:73:05", "power_off": ["jvc:73:06", "jvc:73:06"]}))
+    d.sent = []
+    await d.execute("power_off", force=True)
+    assert d.sent == ["jvc:73:06", "jvc:73:06"]
+    assert "sendir,1:1," in d._build("jvc:73:05")
+    assert BroadlinkIRDriver  # imported for coverage of module

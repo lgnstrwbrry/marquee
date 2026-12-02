@@ -1,0 +1,13 @@
+[Unit]
+Description=Marquee system helper socket
+
+[Socket]
+ListenStream=/run/marquee-system.sock
+SocketUser=root
+SocketGroup=marquee
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

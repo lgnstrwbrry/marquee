@@ -1,0 +1,10 @@
+python3-venv
+python3-dev
+build-essential
+libffi-dev
+libssl-dev
+network-manager
+avahi-daemon
+bluez
+curl
+jq

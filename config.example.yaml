@@ -1,0 +1,206 @@
+# Marquee example configuration
+# ---------------------------------------------------------------------------
+# Copy to config.yaml and replace the IPs, inputs and codes with your own.
+# Secrets come from environment variables: ${NAME} (required) or
+# ${NAME:-default} (optional). Put them in .env for Docker, or in
+# /etc/marquee/marquee.env on a Pi.
+#
+# Validate without starting:   marquee --config config.yaml --check
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  title: Theater
+  # api_token: set MARQUEE_API_TOKEN in the environment to require a token
+  data_dir: data
+
+devices:
+  # --- Display ---------------------------------------------------------------
+  - id: projector
+    name: Projector
+    type: pjlink
+    host: ${PROJECTOR_IP:-192.168.1.50}
+    password: ${PJLINK_PASSWORD:-}
+    inputs:            # PJLink input codes: 1x RGB, 2x video, 3x digital/HDMI
+      hdmi1: "31"
+      hdmi2: "32"
+    poll_interval: 15
+
+  # Motorized screen on a Shelly relay. power_on = lower, power_off = raise.
+  - id: screen
+    name: Screen
+    type: generic_http
+    base_url: http://${SCREEN_RELAY_IP:-192.168.1.95}
+    commands:
+      power_on:  "GET /relay/0?turn=on"
+      power_off: "GET /relay/0?turn=off"
+    queries:
+      - path: /relay/0
+        json_path: ison
+        key: power
+        map: {true: "on", false: "off"}
+
+  # --- Audio -----------------------------------------------------------------
+  - id: avr
+    name: Receiver
+    type: denon            # Denon & Marantz
+    host: ${AVR_IP:-192.168.1.60}
+    max_volume: 65         # set_volume never goes above this
+    inputs:                # friendly name -> Denon source code
+      appletv: MPLAY
+      roku: BD
+      console: GAME
+      tv: TV
+
+  - id: headphones
+    name: Headphones
+    type: bluetooth        # needs BlueZ: Pi, or Docker with /run/dbus mounted
+    mac: "AA:BB:CC:DD:EE:FF"
+    enabled: false         # enable once paired
+
+  # --- Sources ---------------------------------------------------------------
+  - id: appletv
+    name: Apple TV
+    type: appletv          # pip install 'marquee[appletv]', then pair (see README)
+    host: ${APPLETV_IP:-192.168.1.80}
+    companion_credentials: ${APPLETV_COMPANION_CREDS:-}
+    airplay_credentials: ${APPLETV_AIRPLAY_CREDS:-}
+    apps:
+      netflix: com.netflix.Netflix
+      plex: com.plexapp.plex
+      disney: com.disney.disneyplus
+
+  - id: roku
+    name: Roku
+    type: roku
+    host: ${ROKU_IP:-192.168.1.70}
+    apps: {netflix: "12", youtube: "837", plex: "13535"}
+
+  # An IR-only device through a Broadlink RM4. Learn codes with:
+  #   python -m marquee.tools broadlink-learn <broadlink-ip>
+  - id: console
+    name: Game Console
+    type: broadlink_ir
+    host: ${BROADLINK_IP:-192.168.1.40}
+    codes:
+      power_toggle: "${CONSOLE_POWER_CODE:-REPLACE_WITH_LEARNED_CODE}"
+    # wake_on_lan: "00:11:22:33:44:55"   # for consoles/PCs that support WOL
+
+  # RS-232 device through an IP-to-serial bridge (Global Caché IP2SL / iTach Flex
+  # serial = TCP 4999, ser2net, USR-TCP232...). Replace the commands with your
+  # device's protocol from its RS-232 manual.
+  # - id: matrix
+  #   name: HDMI Matrix
+  #   type: generic_tcp
+  #   host: 192.168.1.43
+  #   port: 4999
+  #   eol: "\r"
+  #   commands:
+  #     route: "SET OUT{output} VS IN{input}"
+  #     power_on: "PWR 1"
+  #     power_off: "PWR 0"
+
+  # --- Lighting --------------------------------------------------------------
+  - id: lights
+    name: Theater Lights
+    type: hue
+    host: ${HUE_BRIDGE_IP:-192.168.1.20}
+    username: ${HUE_APP_KEY:-}
+    group: "3"
+    transition: 2
+    scenes:                # friendly name -> Hue scene id (GET /api/<key>/scenes)
+      preshow: "REPLACE_ME_1"
+      movie: "REPLACE_ME_2"
+      intermission: "REPLACE_ME_3"
+
+  - id: bias_light
+    name: Bias Light
+    type: govee
+    host: ${GOVEE_IP:-192.168.1.90}
+
+activities:
+  - id: appletv
+    name: Watch Apple TV
+    icon: tv
+    description: Projector, receiver and Apple TV
+    start:
+      - parallel:
+          - {device: projector, command: power_on, retries: 2}
+          - {device: screen, command: power_on, continue_on_error: true}
+          - {device: avr, command: power_on}
+          - {device: appletv, command: power_on}
+          - {device: lights, command: scene, args: {scene: preshow}, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: appletv}, retries: 2, retry_delay: 2}
+      - {device: avr, command: set_volume, args: {level: 45}}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 120}
+      - {device: projector, command: set_input, args: {input: hdmi1}, retries: 3, retry_delay: 3}
+      - {device: lights, command: scene, args: {scene: movie}, continue_on_error: true}
+      - {device: bias_light, command: brightness, args: {level: 15}, continue_on_error: true}
+    controls: {volume: avr, transport: appletv, navigation: appletv}
+    buttons:
+      - {label: Lights up, device: lights, command: scene, args: {scene: intermission}}
+      - {label: Lights down, device: lights, command: scene, args: {scene: movie}}
+      - {label: Movie mode, device: avr, command: sound_mode, args: {mode: MOVIE}}
+      - {label: Netflix, device: appletv, command: launch_app, args: {app: netflix}}
+
+  - id: roku
+    name: Roku
+    icon: film
+    description: Projector with the Roku
+    start:
+      - parallel:
+          - {device: projector, command: power_on, retries: 2}
+          - {device: screen, command: power_on, continue_on_error: true}
+          - {device: avr, command: power_on}
+          - {device: lights, command: scene, args: {scene: preshow}, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: roku}, retries: 2}
+      - {device: roku, command: home}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 120}
+      - {device: projector, command: set_input, args: {input: hdmi1}, retries: 3, retry_delay: 3}
+      - {device: lights, command: scene, args: {scene: movie}, continue_on_error: true}
+    uses: [roku]
+    controls: {volume: avr, transport: roku, navigation: roku}
+    buttons:
+      - {label: Netflix, device: roku, command: launch_app, args: {app: netflix}}
+      - {label: YouTube, device: roku, command: launch_app, args: {app: youtube}}
+
+  - id: games
+    name: Game Mode
+    icon: game
+    start:
+      - parallel:
+          - {device: projector, command: power_on, retries: 2}
+          - {device: avr, command: power_on}
+          - {device: console, command: power_on}
+          - {device: lights, command: power_off, continue_on_error: true}
+          - {device: bias_light, command: color, args: {color: "#3050ff"}, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: console}}
+      - {device: avr, command: sound_mode, args: {mode: GAME}}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 120}
+      - {device: projector, command: set_input, args: {input: hdmi2}, retries: 3, retry_delay: 3}
+    controls: {volume: avr}
+
+  - id: music
+    name: Music
+    icon: music
+    description: Receiver only, warm lights
+    start:
+      - {device: avr, command: power_on}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: appletv}}
+      - {device: avr, command: sound_mode, args: {mode: STEREO}}
+      - {device: appletv, command: power_on}
+      - {device: lights, command: brightness, args: {level: 40}, continue_on_error: true}
+    controls: {volume: avr, transport: appletv, navigation: appletv}
+
+# Example of an explicit stop sequence (otherwise devices power off in reverse
+# start order):
+#   stop:
+#     - {device: lights, command: scene, args: {scene: intermission}}
+#     - {device: projector, command: power_off}
+#     - {delay: 1}
+#     - {device: avr, command: power_off}
+#     - {device: screen, command: power_off}

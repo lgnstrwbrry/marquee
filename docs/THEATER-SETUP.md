@@ -1,0 +1,87 @@
+# Setting up Marquee for this theater
+
+| Device | Driver | Link | One-time setup |
+|---|---|---|---|
+| JVC DLA-X590R | `broadlink_ir` (or `jvc` LAN) | IR via Broadlink RM4 | Aim the blaster at the projector's front or rear IR sensor |
+| LG 65C5 OLED | `webos` | IP + Wake-on-LAN | Enable wake over network; pair once |
+| Integra DRX-5.4 | `integra` | eISCP, TCP 60128 | Network Standby = On |
+| Apple TV 4K | `appletv` | pyatv | Pair Companion + AirPlay once |
+| Zidoo Z9X | `zidoo` | HTTP 9529 + Wake-on-LAN | Wired Ethernet; allow the controller in Control Center |
+| Panasonic UB820 | `panasonic_bd` (IR fallback) | HTTP control | Voice Control on, player key |
+
+Give every device a **DHCP reservation**, because the config points at IPs.
+
+## 1. Integra DRX-5.4
+1. **Setup → Hardware → Network → Network Standby: On.** Without this, the receiver can't be turned on over the network.
+2. Run `python -m marquee.tools eiscp-test <ip>`. You should see `PWR…`, `MVL…`, `SLI…`, `HDO…`.
+3. **Check the input codes.** Switch the receiver to each input with its remote and read `SLI` in the eiscp-test output:
+   - Apple TV: `appletv: "11"` (STRM BOX)
+   - Zidoo: `zidoo: "01"` (CBL/SAT)
+   - UB820: `bluray: "10"` (BD/DVD)
+   - TV eARC: `tv: "12"`
+
+   If your sources are plugged into different inputs, change these codes.
+4. **Check the volume scale.** If `set_volume 40` shows **20** on the front panel, set `volume_resolution: 100`.
+5. **Check the HDMI outputs.** With eiscp-test, select Main, then Sub, then Main+Sub on the receiver and note the `HDO` values. The config assumes `01` main, `02` sub, `03` both.
+
+## 2. LG C5
+1. **Settings → General → Devices → TV Management / External Devices → "Turn on via Wi-Fi"** (also called "Wake on LAN"): **On**. The menu location varies by webOS version.
+2. Put the TV's **MAC address for the interface you actually use** in `LG_TV_MAC`. If it's on Ethernet, use the wired MAC.
+3. In Marquee: **Settings › LG C5 › Pair**, then accept the prompt on the TV. The key is stored in the device's private data folder.
+5. **Check the input.** The config assumes the receiver feeds **HDMI 2**, the C5's eARC port. If not, change `inputs: {avr: HDMI_2}`.
+
+## 3. Apple TV 4K
+**Settings › Apple TV 4K › Pair**, then type the PIN the Apple TV shows. You'll be asked twice: once for Companion (remote, touchpad, keyboard, apps) and once for AirPlay (Now Playing and artwork).
+On the Apple TV, set **Settings → Remotes and Devices → Control TVs and Receivers: Off** if HDMI-CEC starts fighting the activities (for example, by turning the receiver back on).
+
+## 4. Zidoo Z9X
+1. Connect it with **Ethernet**: Wake-on-LAN doesn't work over Wi-Fi.
+2. Enable WOL in the Zidoo's power settings. Put the LAN MAC in `ZIDOO_MAC`.
+3. Test with `curl http://<ip>:9529/ZidooControlCenter/getModel`, which should return JSON with `"model"`.
+4. If keys are rejected, open **Control Center** on the Zidoo and accept or turn off validation.
+5. The config uses `off_mode: standby` so WOL keeps working. A full power-off would stop it from waking.
+
+## 5. Panasonic DP-UB820
+Marquee's `panasonic_bd` driver speaks the same HTTP protocol as the Home Assistant
+[panasonic_ub](https://github.com/matteoraf/ha-panasonic_ub) integration.
+1. On the player: **Player Settings › Network › Voice Control = On**. This enables the HTTP interface, even though Panasonic's voice service itself is gone.
+2. **Player Settings › System › Quick Start = On**, so the network stays up in standby. Alternatively, leave it off and set the Wake-on-LAN MAC in Marquee; it wakes the player and waits 2 s before sending Power On.
+3. Put the player and Marquee on the **same subnet**.
+4. **Stock firmware:** paste the 32-character **player key** into Settings › Panasonic UB820 › Player key. It's stored as a secret.
+   - If commands are rejected, set **Key prefix length** to `auto` (openHAB's rule) or `3`.
+   - **Modified firmware:** leave the key empty.
+5. Press **Test connection**. You should see `player_status` (off / stopped / playing…) and, during playback, the elapsed time.
+6. If none of that works on your unit, switch to the commented IR block in `config.theater.yaml` and learn the codes in the app.
+
+## 6. JVC DLA-X590R
+
+### Option A: IR (as configured)
+- Put a **Broadlink RM4 mini** (or RM4 pro) in line of sight of the projector, and give it an IP reservation.
+- Codes are **generated from JVC's code table** (`jvc:73:05` = power on, `jvc:73:06` = standby, sent twice). Test each one from **Devices → JVC Projector → Controls**. If any code doesn't work, learn it from the JVC remote:
+  `python -m marquee.tools broadlink-learn <broadlink-ip>`, then paste the base64 in place of `jvc:…`.
+- **IR limitation:** IR is one-way, so Marquee can't see warm-up or cool-down. If you turn the projector off and back on within about 60 seconds, the JVC ignores the power-on. The projector remembers its last input, so the activities don't change the projector's input.
+
+### Option B: LAN (recommended if you can run a cable)
+- Projector menu: **Function → ECO Mode → Off**, so the LAN port stays up in standby. Then set the network to a static IP or DHCP.
+- Run `python -m marquee.tools jvc-test <ip>`. It should print `{'power': 'off', 'online': True}`.
+- Swap in the commented `type: jvc` block in `config.theater.yaml`. Add `wait_for: {device: projector, key: power, equals: "on", timeout: 120}` to the projector activities if you want them to finish only when the picture is up.
+- **RS-232** works too, with the same driver and `transport: serial` through an IP-to-serial bridge (19200 8N1, crossover cable).
+
+## Activities in config.theater.yaml
+
+| Activity | Display | Receiver | Source |
+|---|---|---|---|
+| Apple TV · Projector | JVC (HDMI out **sub**) | STRM BOX, volume 45 | Apple TV |
+| Movie Night · Zidoo | JVC (HDMI out **sub**) | CBL/SAT, volume 45 | Zidoo |
+| Blu-ray · Projector | JVC (HDMI out **sub**) | BD/DVD, volume 45 | UB820 |
+| Apple TV · TV | LG HDMI 2 (HDMI out **main**) | STRM BOX | Apple TV |
+| Zidoo · TV | LG HDMI 2 (HDMI out **main**) | CBL/SAT | Zidoo |
+| Blu-ray · TV | LG HDMI 2 (HDMI out **main**) | BD/DVD | UB820 |
+| LG TV Apps | LG, its own apps | TV (eARC) | none |
+
+When you switch, the receiver stays on. The display and source the new activity doesn't use are turned off.
+
+## Bring-up order
+1. Run `marquee --config config.yaml --check`. It validates everything and reports devices with missing settings.
+2. Start Marquee and open **Devices**. Power each device on and off individually, and try the inputs.
+3. Run each activity. Tune the `delay` and `retries` values if a device needs longer to boot. The DRX-5.4 and LG are the usual suspects.

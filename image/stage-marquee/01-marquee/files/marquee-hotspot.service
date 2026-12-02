@@ -1,0 +1,11 @@
+[Unit]
+Description=Marquee setup Wi-Fi (starts only if no network after boot)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/marquee-system hotspot-auto
+
+[Install]
+WantedBy=multi-user.target

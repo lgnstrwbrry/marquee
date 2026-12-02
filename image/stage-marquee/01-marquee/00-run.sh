@@ -1,0 +1,16 @@
+#!/bin/bash -e
+# Runs on the build host: copy Marquee's files into the image.
+install -m 755 files/marquee-system            "${ROOTFS_DIR}/usr/local/sbin/marquee-system"
+install -m 644 files/marquee.service           "${ROOTFS_DIR}/etc/systemd/system/marquee.service"
+install -m 644 files/marquee-system.socket     "${ROOTFS_DIR}/etc/systemd/system/marquee-system.socket"
+install -m 644 files/marquee-system@.service   "${ROOTFS_DIR}/etc/systemd/system/marquee-system@.service"
+install -m 644 files/marquee-hotspot.service   "${ROOTFS_DIR}/etc/systemd/system/marquee-hotspot.service"
+install -d "${ROOTFS_DIR}/etc/marquee" "${ROOTFS_DIR}/etc/systemd/system.conf.d" "${ROOTFS_DIR}/etc/systemd/journald.conf.d"
+install -m 644 files/appliance.env             "${ROOTFS_DIR}/etc/marquee/appliance.env"
+install -m 644 files/watchdog.conf             "${ROOTFS_DIR}/etc/systemd/system.conf.d/marquee-watchdog.conf"
+install -m 644 files/journald.conf             "${ROOTFS_DIR}/etc/systemd/journald.conf.d/marquee.conf"
+install -m 644 files/marquee.avahi.service     "${ROOTFS_DIR}/etc/avahi/services/marquee.service"
+install -m 644 files/motd                      "${ROOTFS_DIR}/etc/motd"
+install -d "${ROOTFS_DIR}/tmp/marquee-install"
+install -m 644 files/config.yaml               "${ROOTFS_DIR}/tmp/marquee-install/config.yaml"
+install -m 644 files/wheel/marquee-*.whl       "${ROOTFS_DIR}/tmp/marquee-install/"

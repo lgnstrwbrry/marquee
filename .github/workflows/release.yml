@@ -1,0 +1,108 @@
+# Tag a version (git tag v0.4.0 && git push --tags) to build:
+#   * the Python wheel + SHA256SUMS (used by in-app updates)
+#   * the Raspberry Pi image (marquee-<version>-arm64.img.xz)
+#   * a Raspberry Pi Imager repository file (marquee-imager.json)
+# and attach them all to a GitHub Release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build -e ".[dev,all]"
+      - run: pytest -q
+      - run: python -m build --wheel
+      - id: v
+        run: |
+          VER=$(python -c "import marquee; print(marquee.__version__)")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v${VER}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} doesn't match package version ${VER}"; exit 1
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  image:
+    needs: wheel
+    runs-on: ubuntu-24.04-arm        # native arm64: no QEMU, much faster
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: image/stage-marquee/01-marquee/files/wheel
+      - name: Point in-app updates at this repository
+        run: sed -i "s#__UPDATE_REPO__#${GITHUB_REPOSITORY}#" image/stage-marquee/01-marquee/files/appliance.env
+      - name: Random, never-published password for the (SSH key-only) admin account
+        id: pw
+        run: echo "pw=$(openssl rand -base64 32)" >> "$GITHUB_OUTPUT"
+      - uses: usimd/pi-gen-action@v2
+        id: build
+        with:
+          image-name: marquee-${{ needs.wheel.outputs.version }}
+          release: trixie
+          pi-gen-version: arm64
+          stage-list: stage0 stage1 stage2 ./image/stage-marquee
+          hostname: marquee
+          username: admin
+          password: ${{ steps.pw.outputs.pw }}
+          disable-first-boot-user-rename: 1
+          enable-ssh: 0
+          pubkey-only-ssh: 1
+          enable-cloud-init: 1
+          locale: en_US.UTF-8
+          keyboard-keymap: us
+          keyboard-layout: English (US)
+          timezone: America/Chicago
+          wpa-country: US
+          compression: xz
+          compression-level: 6
+          increase-runner-disk-size: true
+      - name: Imager repository file
+        run: |
+          IMG="${{ steps.build.outputs.image-path }}"
+          NAME="marquee-${{ needs.wheel.outputs.version }}-arm64.img.xz"
+          mkdir -p out && cp "$IMG" "out/${NAME}"
+          python3 scripts/make_imager_json.py "out/${NAME}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${NAME}" \
+            "${{ needs.wheel.outputs.version }}" out/marquee-imager.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: out/*
+          compression-level: 0
+
+  release:
+    needs: [wheel, image]
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - run: cd assets && sha256sum *.whl *.img.xz > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            assets/*.whl
+            assets/*.img.xz
+            assets/marquee-imager.json
+            assets/SHA256SUMS
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}

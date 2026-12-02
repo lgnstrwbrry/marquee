@@ -1,0 +1,7 @@
+# Marquee: add devices and activities in the web app (Settings).
+server:
+  title: Marquee
+  data_dir: /var/lib/marquee
+
+devices: []
+activities: []

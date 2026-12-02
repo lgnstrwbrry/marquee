@@ -1,0 +1,271 @@
+# Derek's theater
+# ---------------------------------------------------------------------------
+#   Projector  JVC DLA-X590R   IR via Broadlink (LAN option below, recommended)
+#   TV         LG 65C5 OLED    webOS (IP) + Wake-on-LAN
+#   Receiver   Integra DRX-5.4 eISCP (IP)
+#   Player 1   Apple TV 4K     pyatv (IP)
+#   Player 2   Zidoo Z9X       HTTP API (IP) + Wake-on-LAN
+#   Blu-ray    Panasonic UB820 HTTP control (IP); IR fallback below
+#
+# ASSUMED WIRING (adjust the inputs/outputs below if yours differs):
+#   Apple TV -> DRX-5.4 "STRM BOX"   Zidoo -> DRX-5.4 "CBL/SAT"   UB820 -> DRX-5.4 "BD/DVD"
+#   DRX-5.4 HDMI OUT MAIN (eARC) -> LG C5 HDMI 2 (eARC)
+#   DRX-5.4 HDMI OUT SUB         -> JVC HDMI 1
+#
+# Copy to config.yaml, fill in IPs/MACs/secrets in .env, then:
+#   marquee --config config.yaml --check
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  title: Theater
+  data_dir: data
+
+devices:
+  # --- Projector ---------------------------------------------------------------
+  # IR through a Broadlink RM4 mini/pro aimed at the projector. Codes are
+  # generated from JVC's remote code table (no learning needed); if one doesn't
+  # work, learn it from the JVC remote with:
+  #   python -m marquee.tools broadlink-learn <broadlink-ip>
+  - id: projector
+    name: JVC Projector
+    type: broadlink_ir
+    host: ${BROADLINK_IP:-192.168.1.40}
+    sequence_delay: 1.5
+    codes:
+      power_on: "jvc:73:05"
+      power_off: ["jvc:73:06", "jvc:73:06"]   # JVC asks to press STANDBY twice
+      input_hdmi1: "jvc:73:70"
+      input_hdmi2: "jvc:73:71"
+      menu: "jvc:73:2E"
+      up: "jvc:73:01"
+      down: "jvc:73:02"
+      left: "jvc:73:36"
+      right: "jvc:73:34"
+      select: "jvc:73:2F"
+      back: "jvc:73:03"
+    inputs: {hdmi1: input_hdmi1, hdmi2: input_hdmi2}
+
+  # RECOMMENDED if you can run Ethernet to the X590R: real warm-up/cool-down
+  # status, so activities wait for the picture instead of guessing. Set
+  # Function > ECO Mode = Off on the projector. Replace the block above with:
+  #
+  # - id: projector
+  #   name: JVC Projector
+  #   type: jvc
+  #   host: ${PROJECTOR_IP:-192.168.1.50}
+  #   inputs: {hdmi1: "6", hdmi2: "7"}
+  #   poll_interval: 10
+
+  # --- TV ----------------------------------------------------------------------
+  - id: tv
+    name: LG C5
+    type: webos
+    host: ${LG_TV_IP:-192.168.1.30}
+    # Pair from Settings > LG C5 > Pair (accept the prompt on the TV)
+    wake_on_lan: ${LG_TV_MAC:-AA:BB:CC:DD:EE:01}
+    wol_delay: 1
+    inputs: {avr: HDMI_2}
+    apps:
+      netflix: netflix
+      youtube: youtube.leanback.v4
+      plex: cdp-30
+      disney: com.disney.disneyplus-prod
+      prime: amazon
+    poll_interval: 15
+
+  # --- Receiver ----------------------------------------------------------------
+  # On the DRX-5.4: Setup > Hardware > Network > Network Standby = On
+  - id: avr
+    name: Integra DRX-5.4
+    type: integra
+    host: ${AVR_IP:-192.168.1.60}
+    max_volume: 70            # set_volume never exceeds this
+    volume_resolution: 200    # 0.5 dB steps; use 100 if levels show at half
+    inputs:                   # friendly name -> SLI code
+      appletv: "11"           # STRM BOX
+      zidoo: "01"             # CBL/SAT
+      bluray: "10"            # BD/DVD
+      tv: "12"                # TV (eARC audio from LG apps)
+      game: "02"              # GAME
+    hdmi_outputs: {main: "01", sub: "02", both: "03"}
+
+  # --- Sources -----------------------------------------------------------------
+  - id: appletv
+    name: Apple TV 4K
+    type: appletv
+    host: ${APPLETV_IP:-192.168.1.80}
+    # Pair from Settings > Apple TV 4K > Pair (enter the PINs shown on the TV)
+    apps:
+      netflix: com.netflix.Netflix
+      plex: com.plexapp.plex
+      disney: com.disney.disneyplus
+      youtube: com.google.ios.youtube
+      prime: com.amazon.aiv.AIVApp
+
+  - id: zidoo
+    name: Zidoo Z9X
+    type: zidoo
+    host: ${ZIDOO_IP:-192.168.1.85}
+    wake_on_lan: ${ZIDOO_MAC:-AA:BB:CC:DD:EE:02}
+    off_mode: standby
+
+  # Panasonic UB820 over IP (same protocol as the Home Assistant panasonic_ub
+  # integration). On the player: Network > Voice Control = On, System > Quick
+  # Start = On. Stock firmware needs the 32-character player key: paste it in
+  # Settings > Panasonic UB820 (stored as a secret). Modified firmware: leave it empty.
+  - id: bluray
+    name: Panasonic UB820
+    type: panasonic_bd
+    host: ${BLURAY_IP:-192.168.1.86}
+    player_key: ${PANASONIC_PLAYER_KEY:-}
+    poll_interval: 10
+    # wake_on_lan: "AA:BB:CC:DD:EE:FF"   # only if Quick Start is off (Eco Standby)
+
+  # Fallback if IP control won't work on your player: IR through the Broadlink.
+  # Replace the block above with this, then press Learn next to each code.
+  # - id: bluray
+  #   name: Panasonic UB820
+  #   type: broadlink_ir
+  #   host: ${BROADLINK_IP:-192.168.1.40}
+  #   codes: {power_toggle: "", play: "", pause: "", stop: "", up: "", down: "", left: "",
+  #           right: "", select: "", back: "", home: "", menu: "", top_menu: "", eject: ""}
+
+activities:
+  # ===================== Projector =====================
+  - id: atv_projector
+    name: Apple TV · Projector
+    icon: projector
+    description: Apple TV on the big screen
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: appletv, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}                                    # DRX boot time before it accepts routing
+      - {device: avr, command: hdmi_output, args: {output: sub}, retries: 2}
+      - {device: avr, command: set_input, args: {input: appletv}, retries: 2}
+      - {device: avr, command: set_volume, args: {level: 45}}
+    controls: {volume: avr, transport: appletv, navigation: appletv}
+    buttons:
+      - {label: Netflix, device: appletv, command: launch_app, args: {app: netflix}}
+      - {label: Plex, device: appletv, command: launch_app, args: {app: plex}}
+      - {label: Projector menu, device: projector, command: menu}
+
+  - id: zidoo_projector
+    name: Movie Night · Zidoo
+    icon: popcorn
+    description: Zidoo on the projector
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: zidoo, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: sub}, retries: 2}
+      - {device: avr, command: set_input, args: {input: zidoo}, retries: 2}
+      - {device: avr, command: set_volume, args: {level: 45}}
+    controls: {volume: avr, transport: zidoo, navigation: zidoo}
+    buttons:
+      - {label: Movies, device: zidoo, command: movies}
+      - {label: Subtitles, device: zidoo, command: subtitle}
+      - {label: Audio track, device: zidoo, command: audio}
+      - {label: Projector menu, device: projector, command: menu}
+
+  - id: bluray_projector
+    name: Blu-ray · Projector
+    icon: disc
+    description: UB820 discs on the big screen
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: bluray, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: sub}, retries: 2}
+      - {device: avr, command: set_input, args: {input: bluray}, retries: 2}
+      - {device: avr, command: set_volume, args: {level: 45}}
+    controls: {volume: avr, transport: bluray, navigation: bluray}
+    buttons:
+      - {label: Eject, device: bluray, command: eject}
+      - {label: Top menu, device: bluray, command: top_menu}
+      - {label: Projector menu, device: projector, command: menu}
+
+  # ===================== TV =====================
+  - id: atv_tv
+    name: Apple TV · TV
+    icon: tv
+    description: Apple TV on the OLED
+    start:
+      - parallel:
+          - {device: tv, command: power_on, retries: 1}
+          - {device: avr, command: power_on}
+          - {device: appletv, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: main}, retries: 2}
+      - {device: avr, command: set_input, args: {input: appletv}, retries: 2}
+      - {device: tv, command: set_input, args: {input: avr}, retries: 2, retry_delay: 3}
+    controls: {volume: avr, transport: appletv, navigation: appletv}
+    buttons:
+      - {label: Netflix, device: appletv, command: launch_app, args: {app: netflix}}
+      - {label: Plex, device: appletv, command: launch_app, args: {app: plex}}
+
+  - id: zidoo_tv
+    name: Zidoo · TV
+    icon: play
+    description: Zidoo on the OLED
+    start:
+      - parallel:
+          - {device: tv, command: power_on, retries: 1}
+          - {device: avr, command: power_on}
+          - {device: zidoo, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: main}, retries: 2}
+      - {device: avr, command: set_input, args: {input: zidoo}, retries: 2}
+      - {device: tv, command: set_input, args: {input: avr}, retries: 2, retry_delay: 3}
+    controls: {volume: avr, transport: zidoo, navigation: zidoo}
+    buttons:
+      - {label: Subtitles, device: zidoo, command: subtitle}
+      - {label: Audio track, device: zidoo, command: audio}
+
+  - id: bluray_tv
+    name: Blu-ray · TV
+    icon: disc
+    description: UB820 on the OLED
+    start:
+      - parallel:
+          - {device: tv, command: power_on, retries: 1}
+          - {device: avr, command: power_on}
+          - {device: bluray, command: power_on, continue_on_error: true}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: main}, retries: 2}
+      - {device: avr, command: set_input, args: {input: bluray}, retries: 2}
+      - {device: tv, command: set_input, args: {input: avr}, retries: 2, retry_delay: 3}
+    controls: {volume: avr, transport: bluray, navigation: bluray}
+    buttons:
+      - {label: Eject, device: bluray, command: eject}
+
+  - id: lg_apps
+    name: LG TV Apps
+    icon: couch
+    description: TV's own apps, sound through the Integra (eARC)
+    start:
+      - parallel:
+          - {device: tv, command: power_on, retries: 1}
+          - {device: avr, command: power_on}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {delay: 2}
+      - {device: avr, command: hdmi_output, args: {output: main}, retries: 2}
+      - {device: avr, command: set_input, args: {input: tv}, retries: 2}
+      - {device: tv, command: home, continue_on_error: true}
+    controls: {volume: avr, navigation: tv, transport: tv}
+    buttons:
+      - {label: Netflix, device: tv, command: launch_app, args: {app: netflix}}
+      - {label: YouTube, device: tv, command: launch_app, args: {app: youtube}}
+      - {label: Plex, device: tv, command: launch_app, args: {app: plex}}

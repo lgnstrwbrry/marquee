@@ -1,0 +1,490 @@
+# Simulated version of config.theater.yaml (every device is a mock) to preview the UI:
+#   marquee --config config.theater-demo.yaml
+server:
+  host: 0.0.0.0
+  port: 8080
+  title: Theater (demo)
+  data_dir: data-demo
+devices:
+- id: projector
+  name: JVC Projector
+  type: mock
+  icon: projector
+  capabilities:
+  - power
+  - input
+  - navigation
+  commands:
+  - menu
+  warmup: 10
+  cooldown: 6
+  inputs:
+    hdmi1: input_hdmi1
+    hdmi2: input_hdmi2
+  poll_interval: 2
+- id: tv
+  name: LG C5
+  type: mock
+  icon: tv
+  capabilities:
+  - power
+  - input
+  - volume
+  - mute
+  - navigation
+  - transport
+  - apps
+  commands: []
+  warmup: 3
+  cooldown: 0
+  inputs:
+    avr: HDMI_2
+  poll_interval: 2
+- id: avr
+  name: Integra DRX-5.4
+  type: mock
+  icon: receiver
+  capabilities:
+  - power
+  - input
+  - volume
+  - mute
+  commands:
+  - hdmi_output
+  - listening_mode
+  - sound_mode
+  warmup: 2
+  cooldown: 0
+  inputs:
+    appletv: '11'
+    zidoo: '01'
+    bluray: '10'
+    tv: '12'
+    game: '02'
+  poll_interval: 2
+- id: appletv
+  name: Apple TV 4K
+  type: mock
+  icon: streamer
+  capabilities:
+  - power
+  - transport
+  - navigation
+  - apps
+  - touchpad
+  - keyboard
+  - now_playing
+  commands:
+  - control_center
+  - top_menu
+  - skip_forward
+  - skip_backward
+  - select_hold
+  warmup: 0
+  cooldown: 0
+  inputs: {}
+  poll_interval: 2
+  apps:
+    com.netflix.Netflix: Netflix
+    com.plexapp.plex: Plex
+    com.disney.disneyplus: Disney+
+    com.apple.TVWatchList: TV
+    com.google.ios.youtube: YouTube
+    com.amazon.aiv.AIVApp: Prime Video
+    com.apple.TVMusic: Music
+    com.hbo.hbonow: Max
+  now_playing:
+    title: 'Dune: Part Two'
+    subtitle: Denis Villeneuve · 2024
+    duration: 9960
+- id: zidoo
+  name: Zidoo Z9X
+  type: mock
+  icon: streamer
+  capabilities:
+  - power
+  - transport
+  - navigation
+  commands:
+  - movies
+  - subtitle
+  - audio
+  warmup: 4
+  cooldown: 0
+  inputs: {}
+  poll_interval: 2
+- id: bluray
+  name: Panasonic UB820
+  type: mock
+  icon: disc
+  capabilities:
+  - power
+  - transport
+  - navigation
+  commands:
+  - eject
+  - top_menu
+  warmup: 0
+  cooldown: 0
+  inputs: {}
+  poll_interval: 2
+activities:
+- id: atv_projector
+  name: Apple TV · Projector
+  icon: projector
+  description: Apple TV on the big screen
+  start:
+  - parallel:
+    - device: projector
+      command: power_on
+    - device: avr
+      command: power_on
+    - device: appletv
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: sub
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: appletv
+    retries: 2
+  - device: avr
+    command: set_volume
+    args:
+      level: 45
+  - wait_for:
+      device: projector
+      key: power
+      equals: 'on'
+      timeout: 30
+  - device: appletv
+    command: launch_app
+    args:
+      app: com.netflix.Netflix
+  controls:
+    volume: avr
+    transport: appletv
+    navigation: appletv
+  buttons:
+  - label: Netflix
+    device: appletv
+    command: launch_app
+    args:
+      app: netflix
+  - label: Plex
+    device: appletv
+    command: launch_app
+    args:
+      app: plex
+  - label: Projector menu
+    device: projector
+    command: menu
+- id: zidoo_projector
+  name: Movie Night · Zidoo
+  icon: popcorn
+  description: Zidoo on the projector
+  start:
+  - parallel:
+    - device: projector
+      command: power_on
+    - device: avr
+      command: power_on
+    - device: zidoo
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: sub
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: zidoo
+    retries: 2
+  - device: avr
+    command: set_volume
+    args:
+      level: 45
+  - wait_for:
+      device: projector
+      key: power
+      equals: 'on'
+      timeout: 30
+  controls:
+    volume: avr
+    transport: zidoo
+    navigation: zidoo
+  buttons:
+  - label: Movies
+    device: zidoo
+    command: movies
+  - label: Subtitles
+    device: zidoo
+    command: subtitle
+  - label: Audio track
+    device: zidoo
+    command: audio
+  - label: Projector menu
+    device: projector
+    command: menu
+- id: bluray_projector
+  name: Blu-ray · Projector
+  icon: disc
+  description: UB820 discs on the big screen
+  start:
+  - parallel:
+    - device: projector
+      command: power_on
+    - device: avr
+      command: power_on
+    - device: bluray
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: sub
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: bluray
+    retries: 2
+  - device: avr
+    command: set_volume
+    args:
+      level: 45
+  - wait_for:
+      device: projector
+      key: power
+      equals: 'on'
+      timeout: 30
+  controls:
+    volume: avr
+    transport: bluray
+    navigation: bluray
+  buttons:
+  - label: Eject
+    device: bluray
+    command: eject
+  - label: Top menu
+    device: bluray
+    command: top_menu
+  - label: Projector menu
+    device: projector
+    command: menu
+- id: atv_tv
+  name: Apple TV · TV
+  icon: tv
+  description: Apple TV on the OLED
+  start:
+  - parallel:
+    - device: tv
+      command: power_on
+      retries: 1
+    - device: avr
+      command: power_on
+    - device: appletv
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: main
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: appletv
+    retries: 2
+  - device: tv
+    command: set_input
+    args:
+      input: avr
+    retries: 2
+    retry_delay: 3
+  controls:
+    volume: avr
+    transport: appletv
+    navigation: appletv
+  buttons:
+  - label: Netflix
+    device: appletv
+    command: launch_app
+    args:
+      app: netflix
+  - label: Plex
+    device: appletv
+    command: launch_app
+    args:
+      app: plex
+- id: zidoo_tv
+  name: Zidoo · TV
+  icon: play
+  description: Zidoo on the OLED
+  start:
+  - parallel:
+    - device: tv
+      command: power_on
+      retries: 1
+    - device: avr
+      command: power_on
+    - device: zidoo
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: main
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: zidoo
+    retries: 2
+  - device: tv
+    command: set_input
+    args:
+      input: avr
+    retries: 2
+    retry_delay: 3
+  controls:
+    volume: avr
+    transport: zidoo
+    navigation: zidoo
+  buttons:
+  - label: Subtitles
+    device: zidoo
+    command: subtitle
+  - label: Audio track
+    device: zidoo
+    command: audio
+- id: bluray_tv
+  name: Blu-ray · TV
+  icon: disc
+  description: UB820 on the OLED
+  start:
+  - parallel:
+    - device: tv
+      command: power_on
+      retries: 1
+    - device: avr
+      command: power_on
+    - device: bluray
+      command: power_on
+      continue_on_error: true
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: main
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: bluray
+    retries: 2
+  - device: tv
+    command: set_input
+    args:
+      input: avr
+    retries: 2
+    retry_delay: 3
+  controls:
+    volume: avr
+    transport: bluray
+    navigation: bluray
+  buttons:
+  - label: Eject
+    device: bluray
+    command: eject
+- id: lg_apps
+  name: LG TV Apps
+  icon: couch
+  description: TV's own apps, sound through the Integra (eARC)
+  start:
+  - parallel:
+    - device: tv
+      command: power_on
+      retries: 1
+    - device: avr
+      command: power_on
+  - wait_for:
+      device: avr
+      key: power
+      equals: 'on'
+      timeout: 20
+  - delay: 2
+  - device: avr
+    command: hdmi_output
+    args:
+      output: main
+    retries: 2
+  - device: avr
+    command: set_input
+    args:
+      input: tv
+    retries: 2
+  - device: tv
+    command: home
+    continue_on_error: true
+  controls:
+    volume: avr
+    navigation: tv
+    transport: tv
+  buttons:
+  - label: Netflix
+    device: tv
+    command: launch_app
+    args:
+      app: netflix
+  - label: YouTube
+    device: tv
+    command: launch_app
+    args:
+      app: youtube
+  - label: Plex
+    device: tv
+    command: launch_app
+    args:
+      app: plex

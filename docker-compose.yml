@@ -1,0 +1,20 @@
+services:
+  marquee:
+    build: .
+    image: marquee:latest
+    container_name: marquee
+    restart: unless-stopped
+    # Host networking: Wake-on-LAN broadcasts, Govee LAN, Apple TV discovery
+    # (mDNS) and AVR telnet all just work. The UI is on http://<host>:8080
+    network_mode: host
+    env_file: .env                     # PJLINK_PASSWORD, HUE_APP_KEY, MARQUEE_API_TOKEN, ...
+    volumes:
+      # Writable so the web UI can edit it (the file is backed up to data/ first).
+      # The directory is mounted (not the file) so saves can replace it atomically.
+      - ./config:/config
+      - ./data:/data                   # state, secrets.json, config-backups/, plugins/
+      # --- Bluetooth (optional): use the host's BlueZ ---
+      # - /run/dbus:/run/dbus:ro
+    # --- USB-serial adapter (optional; prefer an IP-to-serial bridge) ---
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0

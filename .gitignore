@@ -1,0 +1,15 @@
+/.env
+/config.yaml
+/data/
+/data-demo/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+image/stage-marquee/01-marquee/files/wheel/*.whl
+dist/
+build/
+.DS_Store
+venv/
+*.img
+*.img.xz

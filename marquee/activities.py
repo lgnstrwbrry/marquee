@@ -1,0 +1,308 @@
+"""Activity engine: runs start/stop sequences, handles switching and cancellation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from .config import Activity, AppConfig, Step
+from .devices import DeviceManager
+from .drivers import DriverError
+from .events import EventBus
+
+log = logging.getLogger(__name__)
+
+
+class ActivityError(Exception):
+    pass
+
+
+class ActivityEngine:
+    def __init__(self, config: AppConfig, devices: DeviceManager, bus: EventBus, data_dir: str | Path) -> None:
+        self.config = config
+        self.devices = devices
+        self.bus = bus
+        self.current: str | None = None
+        self.status = "idle"  # idle | starting | active | stopping | error
+        self.error: str | None = None
+        self.steps: list[dict[str, Any]] = []
+        self.phase: str | None = None
+        self.started_at: float | None = None
+        self.run_id = 0
+        self._task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+        self._state_file = Path(data_dir) / "state.json"
+
+    # -- persistence -----------------------------------------------------------
+
+    def load_state(self) -> None:
+        try:
+            data = json.loads(self._state_file.read_text())
+        except (OSError, ValueError):
+            return
+        cur = data.get("current")
+        if cur and any(a.id == cur for a in self.config.activities):
+            self.current, self.status = cur, "active"
+
+    def _save_state(self) -> None:
+        try:
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"current": self.current, "saved": time.time()}))
+            tmp.replace(self._state_file)
+        except OSError as e:
+            log.warning("could not save state: %s", e)
+
+    # -- public API ------------------------------------------------------------
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "current": self.current,
+            "status": self.status,
+            "phase": self.phase,
+            "error": self.error,
+            "steps": self.steps,
+            "started_at": self.started_at,
+            "run": self.run_id,
+        }
+
+    @property
+    def busy(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    async def start(self, activity_id: str) -> asyncio.Task:
+        try:
+            act = self.config.activity(activity_id)
+        except KeyError:
+            raise ActivityError(f"unknown activity '{activity_id}'") from None
+        async with self._lock:
+            await self._cancel_running()
+            prev = self._activity_or_none(self.current)
+            self._task = asyncio.create_task(self._run_start(act, prev), name=f"activity:{act.id}")
+            return self._task
+
+    async def stop(self) -> asyncio.Task | None:
+        async with self._lock:
+            await self._cancel_running()
+            act = self._activity_or_none(self.current)
+            if act is None:
+                self._set_status("idle", None)
+                return None
+            self._task = asyncio.create_task(self._run_stop(act), name=f"stop:{act.id}")
+            return self._task
+
+    async def all_off(self) -> asyncio.Task:
+        async with self._lock:
+            await self._cancel_running()
+            self._task = asyncio.create_task(self._run_all_off(), name="all-off")
+            return self._task
+
+    async def cancel(self) -> None:
+        async with self._lock:
+            await self._cancel_running()
+            if self.status in ("starting", "stopping"):
+                self._set_status("error", self.current, error="cancelled")
+
+    # -- internals -------------------------------------------------------------
+
+    def _activity_or_none(self, activity_id: str | None) -> Activity | None:
+        if not activity_id:
+            return None
+        try:
+            return self.config.activity(activity_id)
+        except KeyError:
+            return None
+
+    async def _cancel_running(self) -> None:
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self.bus.log("previous sequence cancelled", "warning")
+
+    def _set_status(self, status: str, current: str | None, *, error: str | None = None, phase: str | None = None) -> None:
+        self.status, self.current, self.error = status, current, error
+        if phase is not None or status in ("idle", "active"):
+            self.phase = phase
+        self.bus.publish("activity_status", **self.snapshot())
+
+    def _name(self, device_id: str) -> str:
+        try:
+            return self.config.device(device_id).display_name
+        except KeyError:
+            return device_id
+
+    def _label(self, step: Step) -> str:
+        if step.label:
+            return step.label
+        if step.kind == "command":
+            nice = step.command.replace("_", " ")  # type: ignore[union-attr]
+            arg = ", ".join(str(v) for v in step.args.values())
+            return f"{self._name(step.device)}: {nice}" + (f" → {arg}" if arg else "")  # type: ignore[arg-type]
+        if step.kind == "wait_for":
+            w = step.wait_for
+            target = w.in_ if w.in_ is not None else w.equals  # type: ignore[union-attr]
+            return f"Waiting for {self._name(w.device)} ({w.key} = {target})"  # type: ignore[union-attr]
+        return step.describe()
+
+    def _begin(self, phase: str, act_id: str | None) -> None:
+        self.steps = []
+        self.phase = phase
+        self.started_at = time.time()
+        self.run_id += 1
+
+    def _emit(self, act_id: str | None, index: str, label: str, status: str, **extra: Any) -> None:
+        entry = next((s for s in self.steps if s["index"] == index), None)
+        if entry is None:
+            entry = {"index": index, "label": label}
+            self.steps.append(entry)
+        entry.update(status=status, **extra)
+        self.bus.publish("step", activity=act_id, phase=self.phase, run=self.run_id, **entry)
+
+    async def _wait_for(self, step: Step) -> None:
+        w = step.wait_for
+        assert w is not None
+        driver = self.devices.get(w.device)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + w.timeout
+        while True:
+            if w.matches(driver.state.get(w.key)):
+                return
+            if loop.time() >= deadline:
+                raise ActivityError(
+                    f"timed out after {w.timeout:g}s (last {w.key} = {driver.state.get(w.key)!r})"
+                )
+            if driver.can_read_state:
+                try:
+                    await self.devices.refresh(w.device)
+                except Exception:
+                    pass
+                if w.matches(driver.state.get(w.key)):
+                    return
+            await asyncio.sleep(w.interval)
+
+    async def _exec(self, step: Step, index: str, act_id: str | None) -> None:
+        label = self._label(step)
+        if step.when is not None:
+            try:
+                value = self.devices.get(step.when.device).state.get(step.when.key)
+            except DriverError:
+                value = None
+            if not step.when.matches(value):
+                self._emit(act_id, index, label, "skipped", reason="condition not met")
+                return
+
+        self._emit(act_id, index, label, "running")
+        last: Exception | None = None
+        for attempt in range(step.retries + 1):
+            try:
+                if step.kind == "command":
+                    res = await self.devices.execute(step.device, step.command, step.args)  # type: ignore[arg-type]
+                    if res.get("skipped"):
+                        self._emit(act_id, index, label, "skipped", reason=res.get("reason"))
+                        return
+                elif step.kind == "delay":
+                    await asyncio.sleep(step.delay)  # type: ignore[arg-type]
+                elif step.kind == "wait_for":
+                    await self._wait_for(step)
+                elif step.kind == "parallel":
+                    results = await asyncio.gather(
+                        *(self._exec(child, f"{index}.{i + 1}", act_id) for i, child in enumerate(step.parallel or [])),
+                        return_exceptions=True,
+                    )
+                    errors = [r for r in results if isinstance(r, BaseException)]
+                    for r in errors:
+                        if isinstance(r, asyncio.CancelledError):
+                            raise r
+                    if errors:
+                        raise ActivityError("; ".join(str(e) for e in errors))
+                self._emit(act_id, index, label, "ok")
+                return
+            except asyncio.CancelledError:
+                self._emit(act_id, index, label, "cancelled")
+                raise
+            except Exception as e:  # driver errors, timeouts, bad args...
+                last = e
+                if attempt < step.retries:
+                    self._emit(act_id, index, label, "retrying", error=str(e), attempt=attempt + 1)
+                    await asyncio.sleep(step.retry_delay)
+        self._emit(act_id, index, label, "failed", error=str(last))
+        if step.continue_on_error:
+            self.bus.log(f"{label}: {last} (continuing)", "warning", activity=act_id)
+            return
+        raise ActivityError(f"{label}: {last}")
+
+    async def _run_steps(self, steps: list[Step], act_id: str | None, offset: int = 0) -> None:
+        for i, step in enumerate(steps):
+            await self._exec(step, str(offset + i + 1), act_id)
+
+    def _power_off_steps(self, device_ids: list[str]) -> list[Step]:
+        out = []
+        for d in device_ids:
+            drv = self.devices.drivers.get(d)
+            if drv is not None and "power_off" in drv.commands():
+                out.append(Step(device=d, command="power_off", continue_on_error=True))
+        return out
+
+    async def _run_start(self, act: Activity, prev: Activity | None) -> None:
+        self._begin("start", act.id)
+        self._set_status("starting", act.id, phase="start")
+        self.bus.log(f"Starting activity: {act.name}", activity=act.id)
+        try:
+            offset = 0
+            if prev is not None and prev.id != act.id:
+                keep = set(act.devices())
+                unneeded = [d for d in reversed(prev.devices()) if d not in keep]
+                offs = self._power_off_steps(unneeded)
+                if offs:
+                    await self._exec(Step(parallel=offs, label=f"Turn off devices not used by {act.name}",
+                                          continue_on_error=True), "0", act.id)
+            await self._run_steps(act.start, act.id, offset)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._set_status("error", act.id, error=str(e))
+            self._save_state()
+            self.bus.log(f"Activity '{act.name}' failed: {e}", "error", activity=act.id)
+            return
+        self._set_status("active", act.id)
+        self._save_state()
+        self.bus.log(f"Activity ready: {act.name}", activity=act.id)
+
+    async def _run_stop(self, act: Activity) -> None:
+        self._begin("stop", act.id)
+        self._set_status("stopping", act.id, phase="stop")
+        self.bus.log(f"Stopping activity: {act.name}", activity=act.id)
+        steps = act.stop if act.stop is not None else self._power_off_steps(list(reversed(act.devices())))
+        try:
+            await self._run_steps(steps, act.id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._set_status("error", act.id, error=str(e))
+            self.bus.log(f"Stopping '{act.name}' failed: {e}", "error", activity=act.id)
+            return
+        self._set_status("idle", None)
+        self._save_state()
+        self.bus.log(f"Activity stopped: {act.name}", activity=act.id)
+
+    async def _run_all_off(self) -> None:
+        self._begin("all_off", None)
+        self._set_status("stopping", self.current, phase="all_off")
+        self.bus.log("Turning everything off")
+        ids = [d for d, drv in self.devices.drivers.items() if "power" in drv.capabilities]
+        offs = self._power_off_steps(ids)
+        try:
+            if offs:
+                await self._exec(Step(parallel=offs, label="Power off all devices", continue_on_error=True), "1", None)
+        except asyncio.CancelledError:
+            raise
+        self._set_status("idle", None)
+        self._save_state()
+        self.bus.log("All devices off")

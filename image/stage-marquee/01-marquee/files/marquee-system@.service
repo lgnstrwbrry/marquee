@@ -1,0 +1,9 @@
+[Unit]
+Description=Marquee system helper request
+
+[Service]
+ExecStart=/usr/local/sbin/marquee-system
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+TimeoutSec=120

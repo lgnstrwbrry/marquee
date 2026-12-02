@@ -1,0 +1,84 @@
+# Demo configuration: every device is simulated, so you can try the app
+# before wiring up real hardware:
+#   marquee --config config.demo.yaml
+server:
+  port: 8080
+  title: Theater (demo)
+  data_dir: data-demo
+
+devices:
+  - {id: projector, name: Projector, type: mock, warmup: 8, cooldown: 6, inputs: {hdmi1: HDMI1, hdmi2: HDMI2}, poll_interval: 2}
+  - {id: screen, name: Screen, type: mock, capabilities: [power]}
+  - {id: avr, name: Receiver, type: mock, warmup: 2, volume: 38, inputs: {appletv: MPLAY, roku: BD, console: GAME}}
+  - {id: appletv, name: Apple TV, type: mock, capabilities: [power, transport, navigation, apps]}
+  - {id: roku, name: Roku, type: mock, capabilities: [power, transport, navigation, apps]}
+  - {id: console, name: Game Console, type: mock, warmup: 1, capabilities: [power]}
+  - {id: lights, name: Theater Lights, type: mock, capabilities: [power, lighting]}
+  - {id: bias_light, name: Bias Light, type: mock, capabilities: [power, lighting]}
+
+activities:
+  - id: appletv
+    name: Watch Apple TV
+    icon: tv
+    description: Projector, receiver and Apple TV
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: screen, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: appletv, command: power_on}
+          - {device: lights, command: scene, args: {scene: preshow}}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: appletv}}
+      - {device: avr, command: set_volume, args: {level: 45}}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 60}
+      - {device: projector, command: set_input, args: {input: hdmi1}}
+      - {device: lights, command: scene, args: {scene: movie}}
+    controls: {volume: avr, transport: appletv, navigation: appletv}
+    buttons:
+      - {label: Lights up, device: lights, command: scene, args: {scene: intermission}}
+      - {label: Lights down, device: lights, command: scene, args: {scene: movie}}
+
+  - id: roku
+    name: Roku
+    icon: film
+    description: Projector with the Roku
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: screen, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: roku, command: power_on}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: roku}}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 60}
+      - {device: projector, command: set_input, args: {input: hdmi1}}
+      - {device: lights, command: scene, args: {scene: movie}}
+    controls: {volume: avr, transport: roku, navigation: roku}
+
+  - id: games
+    name: Game Mode
+    icon: game
+    start:
+      - parallel:
+          - {device: projector, command: power_on}
+          - {device: avr, command: power_on}
+          - {device: console, command: power_on}
+          - {device: lights, command: power_off}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: console}}
+      - wait_for: {device: projector, key: power, equals: "on", timeout: 60}
+      - {device: projector, command: set_input, args: {input: hdmi2}}
+    controls: {volume: avr}
+
+  - id: music
+    name: Music
+    icon: music
+    description: Receiver only, warm lights
+    start:
+      - {device: avr, command: power_on}
+      - wait_for: {device: avr, key: power, equals: "on", timeout: 20}
+      - {device: avr, command: set_input, args: {input: appletv}}
+      - {device: appletv, command: power_on}
+      - {device: lights, command: brightness, args: {level: 40}}
+    controls: {volume: avr, transport: appletv, navigation: appletv}

@@ -1,0 +1,381 @@
+#!/usr/bin/python3
+"""marquee-system: privileged helper for the Marquee appliance image.
+
+Started by systemd socket activation (marquee-system.socket, Accept=yes) for each
+request from the Marquee service. Reads ONE JSON line {"cmd": ..., "args": {...}}
+from stdin and writes ONE JSON reply {"ok": bool, "result"|"error": ...}.
+
+Only the commands below exist, and every argument is validated. The socket is
+owned by root:marquee with mode 0660, so only the Marquee service can call it.
+Standard library only (runs with the system Python, not the app's venv).
+"""
+
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+APP_ROOT = Path("/opt/marquee")
+DATA = Path("/var/lib/marquee")
+UPDATES = DATA / "updates"
+STATUS = DATA / "update-status.json"
+ADMIN = "admin"
+HOTSPOT_CON = "marquee-hotspot"
+HOTSPOT_SSID = "Marquee-Setup"
+HOTSPOT_PSK = "marqueesetup"
+PORT = int(os.environ.get("MARQUEE_PORT", "80"))
+WHEEL_RE = re.compile(r"^marquee-(\d+\.\d+\.\d+(?:[ab]\d+|rc\d+)?)-py3-none-any\.whl$")
+
+
+class Fail(Exception):
+    pass
+
+
+def run(*cmd, input=None, timeout=60, check=True):
+    p = subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=timeout)
+    if check and p.returncode != 0:
+        raise Fail((p.stderr or p.stdout or f"{cmd[0]} failed").strip().splitlines()[-1])
+    return p.stdout
+
+
+def nm(*args, timeout=45):
+    return run("nmcli", *args, timeout=timeout)
+
+
+def write_status(**kw):
+    kw["updated"] = time.time()
+    tmp = STATUS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(kw))
+    shutil.chown(tmp, "marquee", "marquee")
+    os.replace(tmp, STATUS)
+
+
+# --------------------------------------------------------------------- network
+
+def net_status(_):
+    devs = []
+    for line in nm("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device").splitlines():
+        dev, typ, state, con = (line.split(":") + ["", "", "", ""])[:4]
+        if typ not in ("ethernet", "wifi"):
+            continue
+        d = {"device": dev, "type": typ, "state": state, "connection": con or None, "addresses": [], "method": None}
+        try:
+            out = nm("-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", dev)
+            for ln in out.splitlines():
+                k, _, v = ln.partition(":")
+                if k.startswith("IP4.ADDRESS") and v:
+                    d["addresses"].append(v)
+                elif k == "IP4.GATEWAY":
+                    d["gateway"] = v or None
+                elif k.startswith("IP4.DNS") and v:
+                    d.setdefault("dns", []).append(v)
+            if con:
+                d["method"] = nm("-g", "ipv4.method", "connection", "show", con).strip()
+        except Fail:
+            pass
+        devs.append(d)
+    hotspot = any(d.get("connection") == HOTSPOT_CON for d in devs)
+    return {"devices": devs, "hotspot": hotspot}
+
+
+def wifi_scan(_):
+    out = nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes", timeout=30)
+    nets = {}
+    for line in out.splitlines():
+        parts = re.split(r"(?<!\\):", line)
+        if len(parts) < 4 or not parts[1]:
+            continue
+        ssid = parts[1].replace("\\:", ":")
+        sig = int(parts[2] or 0)
+        if ssid not in nets or sig > nets[ssid]["signal"]:
+            nets[ssid] = {"ssid": ssid, "signal": sig, "secure": bool(parts[3] and parts[3] != "--"), "active": parts[0] == "*"}
+    return sorted(nets.values(), key=lambda n: -n["signal"])
+
+
+def wifi_connect(a):
+    ssid, psk = str(a.get("ssid", "")), str(a.get("password", ""))
+    if not (1 <= len(ssid.encode()) <= 32) or any(c in ssid for c in "\n\r\0"):
+        raise Fail("invalid network name")
+    if psk and not (8 <= len(psk) <= 63) or any(c in psk for c in "\n\r\0"):
+        raise Fail("Wi-Fi password must be 8-63 characters")
+    name = "marquee-wifi-" + hashlib.sha1(ssid.encode()).hexdigest()[:8]
+    # Write a keyfile directly so the password never appears on a command line.
+    sec = f"[wifi-security]\nkey-mgmt=wpa-psk\npsk={psk}\n\n" if psk else ""
+    body = (f"[connection]\nid={name}\ntype=wifi\ninterface-name=wlan0\nautoconnect=true\n"
+            f"autoconnect-priority=10\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n\n{sec}"
+            "[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n")
+    path = Path(f"/etc/NetworkManager/system-connections/{name}.nmconnection")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(body)
+    nm("connection", "reload")
+    run("nmcli", "connection", "down", HOTSPOT_CON, check=False)
+    try:
+        nm("connection", "up", name, timeout=60)
+    except Fail as e:
+        hotspot({"on": True})  # don't strand the user: bring the setup network back
+        raise Fail(f"could not join {ssid}: {e}")
+    return {"connected": ssid}
+
+
+def net_set(a):
+    iface = str(a.get("interface", ""))
+    if not re.fullmatch(r"(eth|wlan|end|enx)[0-9a-z]{0,12}", iface):
+        raise Fail("invalid interface")
+    con = run("nmcli", "-g", "GENERAL.CONNECTION", "device", "show", iface).strip()
+    if not con:
+        raise Fail(f"{iface} has no active connection")
+    method = a.get("method")
+    if method == "dhcp":
+        nm("connection", "modify", con, "ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "")
+    elif method == "manual":
+        addr = ipaddress.ip_interface(str(a.get("address", "")))
+        if addr.version != 4 or addr.network.prefixlen in (0, 32):
+            raise Fail("address must be IPv4 with prefix, e.g. 192.168.1.20/24")
+        gw = ipaddress.ip_address(str(a.get("gateway", "")))
+        if gw not in addr.network:
+            raise Fail("gateway must be on the same network")
+        dns = [str(ipaddress.ip_address(d.strip())) for d in str(a.get("dns") or gw).replace(",", " ").split() if d.strip()]
+        nm("connection", "modify", con, "ipv4.method", "manual", "ipv4.addresses", str(addr),
+           "ipv4.gateway", str(gw), "ipv4.dns", " ".join(dns))
+    else:
+        raise Fail("method must be dhcp or manual")
+    # Re-apply in the background so this reply reaches the app before the address changes.
+    subprocess.Popen(["/bin/sh", "-c", f"sleep 2; nmcli connection up '{con}'"], start_new_session=True)
+    return {"applied": con}
+
+
+def hotspot(a):
+    if a.get("on"):
+        run("nmcli", "connection", "delete", HOTSPOT_CON, check=False)
+        nm("device", "wifi", "hotspot", "ifname", "wlan0", "con-name", HOTSPOT_CON, "ssid", HOTSPOT_SSID, "password", HOTSPOT_PSK)
+        return {"hotspot": True}
+    run("nmcli", "connection", "down", HOTSPOT_CON, check=False)
+    return {"hotspot": False}
+
+
+def hotspot_auto(_):
+    """Start the setup hotspot if no network came up after boot."""
+    for _ in range(12):
+        state = run("nmcli", "-t", "-f", "STATE", "general", check=False).strip()
+        if state.startswith("connected"):
+            return {"hotspot": False}
+        time.sleep(5)
+    return hotspot({"on": True})
+
+
+# --------------------------------------------------------------------- host
+
+def set_hostname(a):
+    name = str(a.get("name", "")).lower()
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", name):
+        raise Fail("hostname: letters, digits and '-' only (max 63)")
+    run("hostnamectl", "set-hostname", name)
+    hosts = Path("/etc/hosts").read_text()
+    hosts = re.sub(r"^127\.0\.1\.1\s+.*$", f"127.0.1.1\t{name}", hosts, flags=re.M)
+    if "127.0.1.1" not in hosts:
+        hosts += f"127.0.1.1\t{name}\n"
+    Path("/etc/hosts").write_text(hosts)
+    run("systemctl", "restart", "avahi-daemon", check=False)
+    return {"hostname": name}
+
+
+def timezones(_):
+    return run("timedatectl", "list-timezones").split()
+
+
+def timezone_get(_):
+    return run("timedatectl", "show", "-p", "Timezone", "--value").strip()
+
+
+def set_timezone(a):
+    tz = str(a.get("tz", ""))
+    if tz not in timezones(None):
+        raise Fail("unknown time zone")
+    run("timedatectl", "set-timezone", tz)
+    return {"timezone": tz}
+
+
+def ssh_status(_):
+    active = run("systemctl", "is-active", "ssh", check=False).strip() == "active"
+    keys = Path(f"/home/{ADMIN}/.ssh/authorized_keys")
+    return {"enabled": active, "user": ADMIN, "has_key": keys.exists() and keys.stat().st_size > 0}
+
+
+def ssh(a):
+    if not a.get("enabled"):
+        run("systemctl", "disable", "--now", "ssh", check=False)
+        return ssh_status(None)
+    key = str(a.get("public_key") or "").strip()
+    home = Path(f"/home/{ADMIN}")
+    keys = home / ".ssh" / "authorized_keys"
+    if key:
+        if not re.fullmatch(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]{40,}( [^\n\r]{0,100})?", key):
+            raise Fail("that doesn't look like an SSH public key")
+        keys.parent.mkdir(mode=0o700, exist_ok=True)
+        keys.write_text(key + "\n")
+        os.chmod(keys, 0o600)
+        shutil.chown(keys.parent, ADMIN, ADMIN)
+        shutil.chown(keys, ADMIN, ADMIN)
+    elif not keys.exists():
+        raise Fail("add your SSH public key first (password login is disabled)")
+    Path("/etc/ssh/sshd_config.d").mkdir(exist_ok=True)
+    Path("/etc/ssh/sshd_config.d/10-marquee.conf").write_text(
+        f"PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nAllowUsers {ADMIN}\n")
+    run("systemctl", "enable", "--now", "ssh")
+    run("systemctl", "reload", "ssh", check=False)
+    return ssh_status(None)
+
+
+def power(a):
+    action = {"reboot": "reboot", "shutdown": "poweroff", "restart": "restart marquee"}.get(a.get("action"))
+    if not action:
+        raise Fail("unknown power action")
+    run("systemd-run", "--on-active=2", "--timer-property=AccuracySec=100ms", "/bin/systemctl", *action.split())
+    return {"scheduled": a.get("action")}
+
+
+def os_upgrade(_):
+    run("systemd-run", "--unit", f"marquee-os-upgrade-{int(time.time())}", "--collect",
+        "--setenv=DEBIAN_FRONTEND=noninteractive", "/bin/sh", "-c",
+        "apt-get update && apt-get -y -o Dpkg::Options::=--force-confold full-upgrade > /var/lib/marquee/os-upgrade.log 2>&1")
+    return {"started": True}
+
+
+# --------------------------------------------------------------------- app updates
+
+def _check_wheel(path: str, sha: str):
+    p = Path(path).resolve()
+    if p.parent != UPDATES.resolve() or not WHEEL_RE.match(p.name) or not p.is_file():
+        raise Fail("invalid update file")
+    if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
+        raise Fail("invalid checksum")
+    h = hashlib.sha256(p.read_bytes()).hexdigest()
+    if h != sha:
+        raise Fail("checksum mismatch")
+    return p, WHEEL_RE.match(p.name).group(1)
+
+
+def update_start(a):
+    p, ver = _check_wheel(a.get("wheel"), a.get("sha256"))
+    write_status(state="installing", version=ver, message=f"Installing {ver}…")
+    run("systemd-run", "--unit", f"marquee-update-{int(time.time())}", "--collect",
+        "/usr/local/sbin/marquee-system", "update-run", str(p), a["sha256"])
+    return {"started": ver}
+
+
+def _health(ver, timeout=120):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/health", timeout=3) as r:
+                if json.load(r).get("version") == ver:
+                    return True
+        except Exception:
+            pass
+        time.sleep(3)
+    return False
+
+
+def update_run(wheel, sha):
+    """Runs detached (systemd-run). Installs into a new versioned venv, switches
+    /opt/marquee/current, restarts, and rolls back if the new version isn't healthy."""
+    try:
+        p, ver = _check_wheel(wheel, sha)
+        dest = APP_ROOT / "versions" / ver
+        if dest.exists():
+            shutil.rmtree(dest)
+        run("python3", "-m", "venv", str(dest / "venv"), timeout=300)
+        pip = str(dest / "venv" / "bin" / "pip")
+        run(pip, "install", "--quiet", "--upgrade", "pip", timeout=600)
+        run(pip, "install", "--quiet", f"{p}[all]", timeout=1800)
+        current = APP_ROOT / "current"
+        previous = os.path.realpath(current) if current.exists() else None
+        if previous:
+            tmp = APP_ROOT / ".previous.tmp"
+            if tmp.is_symlink() or tmp.exists():
+                tmp.unlink()
+            tmp.symlink_to(previous)
+            os.replace(tmp, APP_ROOT / "previous")
+        tmp = APP_ROOT / ".current.tmp"
+        if tmp.is_symlink() or tmp.exists():
+            tmp.unlink()
+        tmp.symlink_to(dest)
+        os.replace(tmp, current)
+        write_status(state="restarting", version=ver, message=f"Restarting into {ver}…")
+        run("systemctl", "restart", "marquee")
+        if _health(ver):
+            write_status(state="done", version=ver, message=f"Updated to {ver}.")
+            _prune(keep={dest, Path(previous) if previous else None})
+            return
+        if previous:
+            if tmp.is_symlink() or tmp.exists():
+                tmp.unlink()
+            tmp.symlink_to(previous)
+            os.replace(tmp, current)
+            run("systemctl", "restart", "marquee", check=False)
+        write_status(state="rolled_back", version=ver, message=f"{ver} didn't start correctly; rolled back.")
+    except Exception as e:  # noqa: BLE001
+        write_status(state="failed", message=f"Update failed: {e}")
+
+
+def _prune(keep):
+    versions = sorted((APP_ROOT / "versions").iterdir(), key=lambda d: d.stat().st_mtime, reverse=True)
+    for d in versions[3:]:
+        if d not in keep:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def update_rollback(_):
+    prev = APP_ROOT / "previous"
+    if not prev.exists():
+        raise Fail("no previous version to roll back to")
+    target = os.path.realpath(prev)
+    tmp = APP_ROOT / ".current.tmp"
+    if tmp.is_symlink() or tmp.exists():
+        tmp.unlink()
+    tmp.symlink_to(target)
+    os.replace(tmp, APP_ROOT / "current")
+    write_status(state="rolled_back", version=Path(target).name, message=f"Rolled back to {Path(target).name}.")
+    power({"action": "restart"})
+    return {"rolled_back_to": Path(target).name}
+
+
+COMMANDS = {
+    "net-status": net_status, "wifi-scan": wifi_scan, "wifi-connect": wifi_connect, "net-set": net_set,
+    "hotspot": hotspot, "hostname": set_hostname, "timezones": timezones, "timezone-get": timezone_get,
+    "timezone": set_timezone, "ssh-status": ssh_status, "ssh": ssh, "power": power, "os-upgrade": os_upgrade,
+    "update-start": update_start, "update-rollback": update_rollback,
+}
+
+
+def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "update-run":
+        return update_run(sys.argv[2], sys.argv[3])
+    if len(sys.argv) >= 2 and sys.argv[1] == "hotspot-auto":
+        print(json.dumps(hotspot_auto(None)))
+        return
+    line = sys.stdin.readline()
+    try:
+        req = json.loads(line)
+        fn = COMMANDS.get(req.get("cmd"))
+        if fn is None:
+            raise Fail("unknown command")
+        out = {"ok": True, "result": fn(req.get("args") or {})}
+    except (Fail, ValueError, subprocess.TimeoutExpired) as e:
+        out = {"ok": False, "error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

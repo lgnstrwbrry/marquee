@@ -1,0 +1,356 @@
+"""Apple TV driver using pyatv (Companion + AirPlay protocols).
+
+Gives the Remote screen what the iOS Remote app has: touchpad swipes, the
+TV/Home and Menu buttons (with hold for Control Center), text entry when the
+Apple TV shows a keyboard, Now Playing with artwork and scrubbing, and an app
+launcher. State is pushed from the Apple TV, not polled.
+
+Pairing is done in the app (Settings > device > Pair): enter the PIN shown on
+the TV, once for Companion and once for AirPlay. Credentials are stored in the
+device's private data folder. You can also paste credentials from
+``atvremote ... pair`` into the options instead.
+
+Config::
+
+    - id: appletv
+      type: appletv
+      host: 192.168.1.80
+      apps: {netflix: com.netflix.Netflix}     # optional shortcuts
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+from .base import Driver, DriverError
+
+_REMOTE = {
+    "play": "play", "pause": "pause", "play_pause": "play_pause", "stop": "stop",
+    "next": "next", "previous": "previous",
+    "up": "up", "down": "down", "left": "left", "right": "right",
+    "select": "select", "back": "menu", "menu": "menu", "home": "home",
+    "top_menu": "top_menu", "control_center": "control_center", "home_hold": "home_hold",
+    "screensaver": "screensaver", "channel_up": "channel_up", "channel_down": "channel_down", "guide": "guide",
+}
+_SWIPES = {  # finger movement on a 0..1000 touch surface
+    "up": (500, 700, 500, 300), "down": (500, 300, 500, 700),
+    "left": (700, 500, 300, 500), "right": (300, 500, 700, 500),
+}
+_PAIR_PROTOCOLS = ("Companion", "AirPlay")
+
+
+class AppleTVDriver(Driver):
+    type_name = "appletv"
+    description = "Apple TV (pyatv): touchpad, keyboard, now playing, apps"
+    capabilities = frozenset({"power", "transport", "navigation", "apps", "touchpad", "keyboard", "now_playing"})
+    supports_pairing = True
+    options_schema = [
+        {"key": "host", "label": "Host / IP", "type": "host", "required": True},
+        {"key": "apps", "label": "App shortcuts", "type": "map",
+         "help": "name -> bundle id (com.netflix.Netflix). The Remote screen also lists installed apps."},
+        {"key": "companion_credentials", "label": "Companion credentials", "type": "secret",
+         "help": "Optional: normally filled in by Pair"},
+        {"key": "airplay_credentials", "label": "AirPlay credentials", "type": "secret",
+         "help": "Optional: normally filled in by Pair"},
+    ]
+    setup_help = "Save the device, then press Pair and enter the PINs the Apple TV shows."
+
+    def __init__(self, config) -> None:
+        super().__init__(config)
+        self.host = self.opt("host")
+        self.apps_map: dict[str, str] = dict(self.opt("apps", {}) or {})
+        self._atv = None
+        self._lock = asyncio.Lock()
+        self._pairing: dict[str, Any] | None = None
+        self._artwork_cache: tuple[str, bytes, str] | None = None
+
+    # -- connection ---------------------------------------------------------------
+
+    def _creds(self, proto: str) -> str | None:
+        return self.opt(f"{proto.lower()}_credentials", None) or self.load_credential(proto.lower())
+
+    async def _scan(self):
+        try:
+            import pyatv
+        except ImportError as e:
+            raise DriverError("Apple TV support needs pyatv: pip install 'marquee[appletv]'") from e
+        found = await pyatv.scan(asyncio.get_running_loop(), hosts=[self.host], timeout=5)
+        if not found:
+            self.update(online=False, power="off")
+            raise DriverError(f"Apple TV not found at {self.host}")
+        return found[0]
+
+    async def _connect(self):
+        if self._atv is not None:
+            return self._atv
+        async with self._lock:
+            if self._atv is not None:
+                return self._atv
+            import pyatv
+            from pyatv.const import Protocol
+
+            conf = await self._scan()
+            for proto in _PAIR_PROTOCOLS:
+                if creds := self._creds(proto):
+                    conf.set_credentials(getattr(Protocol, proto), creds)
+            atv = await pyatv.connect(conf, asyncio.get_running_loop())
+            self._atv = atv
+            self._wire(atv)
+            self.update(online=True)
+            self._read_power(atv)
+            return atv
+
+    def _wire(self, atv) -> None:
+        """Subscribe to pushed updates (power, playback, keyboard, disconnects)."""
+        drv = self
+
+        class L:  # one listener object implementing every pyatv listener interface
+            def playstatus_update(self, _u, playing):
+                drv._on_playing(playing)
+
+            def playstatus_error(self, _u, exc):
+                drv.log.debug("push error: %s", exc)
+
+            def powerstate_update(self, _old, new):
+                drv.update(power="on" if new.name == "On" else "off")
+
+            def focusstate_update(self, _old, new):
+                drv.update(keyboard_focused=new.name == "Focused")
+
+            def connection_lost(self, exc):
+                drv.log.info("Apple TV connection lost: %s", exc)
+                drv._atv = None
+                drv.update(online=False)
+
+            def connection_closed(self):
+                drv._atv = None
+
+        self._listener = L()
+        for attr in ("push_updater", "power", "keyboard"):
+            try:
+                getattr(atv, attr).listener = self._listener
+            except Exception:
+                pass
+        try:
+            atv.listener = self._listener
+        except Exception:
+            pass
+        try:
+            atv.push_updater.start()
+        except Exception as e:
+            self.log.debug("push updates unavailable: %s", e)
+
+    def _read_power(self, atv) -> None:
+        try:
+            self.update(power={"On": "on", "Off": "off"}.get(atv.power.power_state.name, "unknown"))
+        except Exception:
+            pass
+
+    def _on_playing(self, p) -> None:
+        state = getattr(p.device_state, "name", "Idle").lower()
+        app = None
+        try:
+            a = self._atv.metadata.app if self._atv else None
+            app = a.name if a else None
+        except Exception:
+            pass
+        subtitle = " · ".join(x for x in (p.series_name, p.artist, p.album) if x)
+        if p.season_number and p.episode_number:
+            subtitle = (subtitle + " · " if subtitle else "") + f"S{p.season_number} E{p.episode_number}"
+        self.update(
+            media_state={"playing": "playing", "paused": "paused", "loading": "playing", "seeking": "playing"}.get(state, "idle"),
+            media_title=p.title,
+            media_subtitle=subtitle or None,
+            media_app=app,
+            media_position=p.position,
+            media_duration=p.total_time,
+            media_updated_at=time.time(),
+            artwork_id=p.hash if p.title else None,
+            app=app,
+        )
+
+    def _drop(self) -> None:
+        if self._atv is not None:
+            try:
+                self._atv.close()
+            except Exception:
+                pass
+        self._atv = None
+
+    async def stop(self) -> None:
+        self._drop()
+
+    async def _call(self, fn):
+        try:
+            atv = await self._connect()
+            return await fn(atv)
+        except DriverError:
+            raise
+        except Exception as e:  # pyatv raises many types; reconnect next time
+            self._drop()
+            self.update(online=False)
+            raise DriverError(f"Apple TV: {e}") from e
+
+    async def refresh(self) -> None:
+        async def q(atv):
+            self._read_power(atv)
+            try:
+                self._on_playing(await atv.metadata.playing())
+            except Exception:
+                pass
+            try:
+                self.update(keyboard_focused=atv.keyboard.text_focus_state.name == "Focused")
+            except Exception:
+                pass
+
+        await self._call(q)
+
+    # -- pairing -------------------------------------------------------------------
+
+    async def pair_start(self) -> dict[str, Any]:
+        import pyatv
+        from pyatv.const import Protocol
+
+        await self._cancel_pairing()
+        conf = await self._scan()
+        todo = [p for p in _PAIR_PROTOCOLS if conf.get_service(getattr(Protocol, p)) is not None]
+        if not todo:
+            raise DriverError("this Apple TV offers no pairable protocols")
+        self._pairing = {"conf": conf, "todo": todo, "handler": None}
+        return await self._pair_next(pyatv, Protocol)
+
+    async def _pair_next(self, pyatv, Protocol) -> dict[str, Any]:
+        st = self._pairing
+        proto = st["todo"][0]
+        handler = await pyatv.pair(st["conf"], getattr(Protocol, proto), asyncio.get_running_loop())
+        await handler.begin()
+        st["handler"] = handler
+        return {"needs_code": True, "step": proto,
+                "message": f"Enter the 4-digit PIN shown on the Apple TV ({proto}, step {len(_PAIR_PROTOCOLS) - len(st['todo']) + 1} of {len(_PAIR_PROTOCOLS)})."}
+
+    async def pair_finish(self, code: str | None = None) -> dict[str, Any]:
+        import pyatv
+        from pyatv.const import Protocol
+
+        st = self._pairing
+        if not st or not st.get("handler"):
+            raise DriverError("start pairing first")
+        handler, proto = st["handler"], st["todo"][0]
+        try:
+            handler.pin(str(code or "").strip())
+            await handler.finish()
+            if not handler.has_paired:
+                raise DriverError("wrong PIN, try again")
+            self.save_credential(proto.lower(), handler.service.credentials)
+        finally:
+            await handler.close()
+            st["handler"] = None
+        st["todo"].pop(0)
+        if st["todo"]:
+            return await self._pair_next(pyatv, Protocol)
+        self._pairing = None
+        self._drop()  # reconnect with the new credentials
+        return {"done": True, "message": "Apple TV paired."}
+
+    async def _cancel_pairing(self) -> None:
+        if self._pairing and self._pairing.get("handler"):
+            try:
+                await self._pairing["handler"].close()
+            except Exception:
+                pass
+        self._pairing = None
+
+    # -- media extras --------------------------------------------------------------------
+
+    async def apps(self) -> list[dict[str, str]]:
+        try:
+            lst = await self._call(lambda atv: atv.apps.app_list())
+        except DriverError:
+            lst = []
+        out = [{"id": a.identifier, "name": a.name} for a in lst or []]
+        if not out:
+            out = [{"id": v, "name": k} for k, v in self.apps_map.items()]
+        return sorted(out, key=lambda a: a["name"].lower())
+
+    async def artwork(self) -> tuple[bytes, str] | None:
+        key = self.state.get("artwork_id")
+        if not key:
+            return None
+        if self._artwork_cache and self._artwork_cache[0] == key:
+            return self._artwork_cache[1], self._artwork_cache[2]
+        art = await self._call(lambda atv: atv.metadata.artwork(width=600))
+        if not art:
+            return None
+        self._artwork_cache = (key, art.bytes, art.mimetype)
+        return art.bytes, art.mimetype
+
+    # -- commands --------------------------------------------------------------------
+
+    async def cmd_power_on(self) -> None:
+        await self._call(lambda atv: atv.power.turn_on())
+        self.update(power="on")
+
+    async def cmd_power_off(self) -> None:
+        await self._call(lambda atv: atv.power.turn_off())
+        self.update(power="off")
+
+    async def cmd_launch_app(self, app: str) -> None:
+        bundle = self.apps_map.get(app, app)
+        await self._call(lambda atv: atv.apps.launch_app(bundle))
+
+    async def cmd_swipe(self, direction: str, distance: float = 1.0) -> None:
+        """Touchpad swipe like the Remote app (distance 0.2-2.0 scales the gesture)."""
+        if direction not in _SWIPES:
+            raise DriverError("direction must be up, down, left or right")
+        x1, y1, x2, y2 = _SWIPES[direction]
+        f = max(0.2, min(2.0, float(distance)))
+        cx, cy = 500, 500
+        x1, y1 = int(cx + (x1 - cx) * f), int(cy + (y1 - cy) * f)
+        x2, y2 = int(cx + (x2 - cx) * f), int(cy + (y2 - cy) * f)
+        try:
+            await self._call(lambda atv: atv.touch.swipe(x1, y1, x2, y2, int(150 + 100 * f)))
+        except DriverError:
+            # Older tvOS / no touch support: fall back to arrow keys.
+            await self._call(lambda atv: getattr(atv.remote_control, direction)())
+
+    async def cmd_text_set(self, text: str) -> None:
+        await self._call(lambda atv: atv.keyboard.text_set(str(text)))
+
+    async def cmd_text_append(self, text: str) -> None:
+        await self._call(lambda atv: atv.keyboard.text_append(str(text)))
+
+    async def cmd_text_clear(self) -> None:
+        await self._call(lambda atv: atv.keyboard.text_clear())
+
+    async def cmd_select_hold(self) -> None:
+        """Press and hold select (context menus)."""
+        from pyatv.const import InputAction
+
+        await self._call(lambda atv: atv.remote_control.select(InputAction.Hold))
+
+    async def cmd_set_position(self, position: float) -> None:
+        await self._call(lambda atv: atv.remote_control.set_position(int(position)))
+        self.update(media_position=int(position), media_updated_at=time.time())
+
+    async def cmd_skip_forward(self, seconds: float = 10) -> None:
+        await self._call(lambda atv: atv.remote_control.skip_forward(float(seconds)))
+
+    async def cmd_skip_backward(self, seconds: float = 10) -> None:
+        await self._call(lambda atv: atv.remote_control.skip_backward(float(seconds)))
+
+    async def cmd_rewind(self) -> None:
+        await self.cmd_skip_backward(10)
+
+    async def cmd_fast_forward(self) -> None:
+        await self.cmd_skip_forward(10)
+
+    async def run_custom(self, command: str, **args):
+        if command in _REMOTE:
+            name = _REMOTE[command]
+            return await self._call(lambda atv: getattr(atv.remote_control, name)())
+        return await super().run_custom(command, **args)
+
+    def extra_commands(self) -> list[str]:
+        return list(_REMOTE)

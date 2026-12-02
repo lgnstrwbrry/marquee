@@ -1,0 +1,32 @@
+[Unit]
+Description=Marquee home theater controller
+After=network-online.target bluetooth.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=marquee
+Group=marquee
+SupplementaryGroups=bluetooth dialout
+WorkingDirectory=/var/lib/marquee
+EnvironmentFile=-/etc/marquee/marquee.env
+Environment=MARQUEE_CONFIG=/etc/marquee/config.yaml
+Environment=MARQUEE_DATA_DIR=/var/lib/marquee
+UMask=0027
+ExecStart=/opt/marquee/venv/bin/marquee
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/marquee /etc/marquee
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

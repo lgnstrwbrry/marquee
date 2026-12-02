@@ -1,0 +1,337 @@
+/* Marquee remote: touchpad, Now Playing, keyboard and app launcher, modeled on
+   the iOS Remote app. Works with any device: true swipes on devices with the
+   "touchpad" capability (Apple TV), arrow keys for everything else. */
+(() => {
+  "use strict";
+  const M = window.Marquee;
+  const { api, h, icon, toast, S } = M;
+  const $ = (s) => document.querySelector(s);
+  const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+
+  let mode = safeGet("marquee.remoteMode") || "touchpad";
+  let shape = "";            // structural signature; re-render only when it changes
+  let artworkKey = null, artworkUrl = null, scrubbing = false;
+  let kbTimer = null;
+
+  function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+  function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
+  const actNow = () => S.activities.find((a) => a.id === S.engine.current);
+  const has = (dev, cap) => !!dev && (dev.capabilities || []).includes(cap);
+  const can = (dev, cmd) => !!dev && (dev.commands || []).includes(cmd);
+  const fmt = (t) => {
+    if (t == null || isNaN(t)) return "--:--";
+    t = Math.max(0, Math.round(t));
+    const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
+    return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
+  };
+  const vibrate = () => navigator.vibrate && navigator.vibrate(8);
+
+  function send(dev, command, args) {
+    if (!dev) return Promise.resolve();
+    return api(`/api/devices/${encodeURIComponent(dev.id)}/commands/${encodeURIComponent(command)}`, "POST", args || undefined)
+      .catch((e) => toast(e.message, true));
+  }
+  const remote = (action, args) => api(`/api/remote/${action}`, "POST", args).catch((e) => toast(e.message, true));
+
+  function devices() {
+    const a = actNow(), c = (a && a.controls) || {};
+    return {
+      act: a,
+      nav: S.devices[c.navigation || c.transport],
+      tr: S.devices[c.transport || c.navigation],
+      vol: S.devices[c.volume],
+    };
+  }
+
+  function live() {
+    return actNow() && ["active", "starting", "error"].includes(S.engine.status);
+  }
+
+  // --------------------------------------------------------------- render
+  function signature() {
+    const { act, nav, tr, vol } = devices();
+    const st = (tr && tr.state) || {};
+    return JSON.stringify([act && act.id, nav && nav.id, tr && tr.id, vol && vol.id, mode,
+      !!st.media_title, !!(nav && nav.state && nav.state.keyboard_focused)]);
+  }
+
+  function render() {
+    const show = live();
+    $("#remoteEmpty").classList.toggle("hidden", !!show);
+    $("#remote").classList.toggle("hidden", !show);
+    if (!show) { shape = ""; return; }
+    shape = signature();
+    const { act, nav, tr, vol } = devices();
+    const touchCapable = nav && (has(nav, "touchpad") || ["up", "down", "left", "right"].every((c) => can(nav, c)));
+
+    put($("#remote"),
+      h("div", { class: "remote-head" },
+        h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
+        h("button", { class: "ghost danger", onclick: () => M.offButton() }, "Stop")),
+      nowPlaying(tr),
+      keyboardBanner(nav),
+      nav ? h("div", { class: "seg small-seg" },
+        ...[["touchpad", "Touchpad"], ["dpad", "Buttons"]].map(([k, l]) => h("button", {
+          class: mode === k ? "on" : "", onclick: () => { mode = k; safeSet("marquee.remoteMode", k); render(); },
+        }, l))) : null,
+      nav ? (mode === "touchpad" && touchCapable ? touchpad(nav) : dpad(nav)) : null,
+      nav || tr ? buttonRow(nav, tr) : null,
+      vol ? volume(vol) : null,
+      quickButtons(act),
+    );
+    update();
+  }
+
+  function update() {
+    if (!live()) return render();
+    if (signature() !== shape) return render();
+    const { tr, vol } = devices();
+    // volume
+    const vs = (vol && vol.state) || {};
+    const vn = $("#volNum"); if (vn) vn.textContent = vs.volume != null ? String(vs.volume) : "--";
+    const mb = $("#muteBtn"); if (mb) { mb.classList.toggle("on", !!vs.muted); mb.textContent = vs.muted ? "Muted" : "Mute"; }
+    // now playing
+    const st = (tr && tr.state) || {};
+    if ($("#npTitle")) {
+      $("#npTitle").textContent = st.media_title || "";
+      $("#npSub").textContent = [st.media_subtitle, st.media_app].filter(Boolean).join(" · ");
+      $("#npPlay").classList.toggle("playing", st.media_state === "playing");
+      tick();
+      loadArtwork(tr);
+    }
+  }
+
+  // --------------------------------------------------------------- now playing
+  function nowPlaying(tr) {
+    if (!has(tr, "now_playing") || !(tr.state || {}).media_title) return null;
+    const range = h("input", {
+      type: "range", id: "npRange", min: 0, max: 1000, value: 0, step: 1,
+      oninput: (e) => { scrubbing = true; const d = (tr.state || {}).media_duration || 0; $("#npPos").textContent = fmt(d * e.target.value / 1000); },
+      onchange: (e) => {
+        const d = (tr.state || {}).media_duration || 0;
+        scrubbing = false;
+        if (d && can(tr, "set_position")) send(tr, "set_position", { position: Math.round(d * e.target.value / 1000) });
+      },
+    });
+    const skip = (cmd) => can(tr, cmd) ? () => { vibrate(); send(tr, cmd); } : null;
+    return h("div", { class: "np" },
+      h("div", { class: "np-top" },
+        h("div", { class: "np-art", id: "npArt" }, icon("a-film")),
+        h("div", { class: "np-meta" },
+          h("div", { class: "np-title", id: "npTitle" }),
+          h("div", { class: "np-sub", id: "npSub" }))),
+      h("div", { class: "np-bar" }, range,
+        h("div", { class: "np-times" }, h("span", { id: "npPos" }, "--:--"), h("span", { id: "npRem" }, "--:--"))),
+      h("div", { class: "np-ctl" },
+        h("button", { class: "ibig", "aria-label": "Back 10 seconds", onclick: skip("skip_backward") || (() => send(tr, "rewind")) }, icon("i-back10")),
+        h("button", { class: "ibig play", id: "npPlay", "aria-label": "Play/Pause", onclick: () => { vibrate(); send(tr, "play_pause"); } }, icon("i-playpause")),
+        h("button", { class: "ibig", "aria-label": "Forward 10 seconds", onclick: skip("skip_forward") || (() => send(tr, "fast_forward")) }, icon("i-fwd10"))));
+  }
+
+  function tick() {
+    const { tr } = devices();
+    const st = (tr && tr.state) || {};
+    const r = $("#npRange");
+    if (!r) return;
+    let pos = st.media_position;
+    if (pos != null && st.media_state === "playing" && st.media_updated_at) pos += Math.max(0, Date.now() / 1000 - st.media_updated_at);
+    const d = st.media_duration;
+    if (d && pos != null) pos = Math.min(pos, d);
+    if (!scrubbing) {
+      r.value = d && pos != null ? Math.round(pos / d * 1000) : 0;
+      $("#npPos").textContent = fmt(pos);
+    }
+    r.disabled = !d || !can(tr, "set_position");
+    $("#npRem").textContent = d ? "-" + fmt(d - (pos || 0)) : "--:--";
+  }
+  setInterval(() => { if (!document.hidden && $("#npRange")) tick(); }, 1000);
+
+  async function loadArtwork(tr) {
+    const st = tr.state || {};
+    const key = tr.id + ":" + (st.artwork_id || "");
+    if (key === artworkKey) { if (artworkUrl) setArt(artworkUrl); return; }
+    artworkKey = key;
+    if (artworkUrl) { URL.revokeObjectURL(artworkUrl); artworkUrl = null; }
+    if (!st.artwork_id) return;
+    try {
+      const r = await fetch(`/api/devices/${encodeURIComponent(tr.id)}/artwork`, { headers: M.authHeaders() });
+      if (!r.ok) return;
+      artworkUrl = URL.createObjectURL(await r.blob());
+      setArt(artworkUrl);
+    } catch { /* artwork is optional */ }
+  }
+  function setArt(url) {
+    const el = $("#npArt");
+    if (el && !el.querySelector("img")) put(el, h("img", { src: url, alt: "" }));
+    else if (el) el.querySelector("img").src = url;
+  }
+
+  // --------------------------------------------------------------- touchpad
+  function touchpad(nav) {
+    const native = has(nav, "touchpad") && can(nav, "swipe");
+    const pad = h("div", { class: "touchpad", role: "application", "aria-label": "Touchpad. Swipe to move, tap to select." },
+      h("span", { class: "tp-hint" }, "Swipe to move · Tap to select"));
+    let sx = 0, sy = 0, st = 0, lastX = 0, lastY = 0, holdTimer = null, held = false, moved = 0;
+    const ripple = (x, y) => {
+      const r = pad.getBoundingClientRect();
+      const dot = h("span", { class: "tp-dot", style: `left:${x - r.left}px;top:${y - r.top}px` });
+      pad.append(dot); setTimeout(() => dot.remove(), 450);
+    };
+    pad.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); pad.setPointerCapture(e.pointerId);
+      sx = lastX = e.clientX; sy = lastY = e.clientY; st = Date.now(); held = false; moved = 0;
+      holdTimer = setTimeout(() => {
+        // Press and hold = long select (context menus on Apple TV)
+        held = true; vibrate();
+        send(nav, can(nav, "select_hold") ? "select_hold" : "select");
+      }, 650);
+    });
+    pad.addEventListener("pointermove", (e) => {
+      const d = Math.hypot(e.clientX - sx, e.clientY - sy);
+      if (d > 10) clearTimeout(holdTimer);
+      // Continuous scrolling for arrow-key devices: one step per ~70px of travel.
+      if (!native && !held) {
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > 70) {
+          const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+          send(nav, dir); vibrate(); moved++;
+          lastX = e.clientX; lastY = e.clientY;
+        }
+      }
+    });
+    const end = (e) => {
+      clearTimeout(holdTimer);
+      if (held) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy, dist = Math.hypot(dx, dy), dt = Date.now() - st;
+      if (dist < 12 && dt < 500) { ripple(e.clientX, e.clientY); vibrate(); send(nav, "select"); return; }
+      if (dist < 25) return;
+      const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+      if (native) {
+        const speed = dist / Math.max(dt, 60);          // px/ms: flicks travel further
+        send(nav, "swipe", { direction: dir, distance: Math.min(2, Math.max(0.3, dist / 220 + speed * 0.3)) });
+      } else if (!moved) {
+        send(nav, dir);
+      }
+      vibrate();
+    };
+    pad.addEventListener("pointerup", end);
+    pad.addEventListener("pointercancel", () => clearTimeout(holdTimer));
+    return pad;
+  }
+
+  function dpad(nav) {
+    const b = (cls, cmd, label, ic) => h("button", { class: "d " + cls, "aria-label": label, onclick: () => { vibrate(); send(nav, cmd); } }, ic ? icon(ic) : label);
+    return h("div", { class: "dpad" },
+      b("up", "up", "Up", "i-chev"), b("left", "left", "Left", "i-chev"), b("ok", "select", "OK"),
+      b("right", "right", "Right", "i-chev"), b("down", "down", "Down", "i-chev"));
+  }
+
+  // --------------------------------------------------------------- buttons
+  function holdable(label, ic, tap, hold, cls = "") {
+    let t = null, fired = false;
+    return h("button", {
+      class: "rbtn " + cls, "aria-label": label,
+      onpointerdown: () => { fired = false; if (hold) t = setTimeout(() => { fired = true; vibrate(); hold(); }, 550); },
+      onpointerup: () => { clearTimeout(t); if (!fired) { vibrate(); tap(); } },
+      onpointerleave: () => clearTimeout(t),
+    }, ic ? icon(ic) : null, h("span", {}, label));
+  }
+
+  function buttonRow(nav, tr) {
+    const isATV = nav && nav.type === "appletv";
+    return h("div", { class: "rrow" },
+      nav ? holdable(isATV ? "Menu" : "Back", "i-back", () => send(nav, "back"), can(nav, "top_menu") ? () => send(nav, "top_menu") : null) : null,
+      nav ? holdable(isATV ? "TV" : "Home", "i-tvhome", () => send(nav, "home"),
+        can(nav, "control_center") ? () => send(nav, "control_center") : null) : null,
+      tr ? holdable("Play/Pause", "i-playpause", () => send(tr, "play_pause")) : null,
+      has(nav, "keyboard") ? holdable("Keyboard", "i-kbd", () => openKeyboard(nav)) : null,
+      (has(tr, "apps") || has(nav, "apps")) ? holdable("Apps", "i-apps", () => openApps(has(tr, "apps") ? tr : nav)) : null);
+  }
+
+  function volume(vol) {
+    const rep = (action) => {
+      let t1, t2;
+      return h("button", {
+        class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down",
+        onpointerdown: (e) => { e.preventDefault(); vibrate(); remote(action); t1 = setTimeout(() => (t2 = setInterval(() => remote(action), 180)), 450); },
+        onpointerup: () => { clearTimeout(t1); clearInterval(t2); },
+        onpointerleave: () => { clearTimeout(t1); clearInterval(t2); },
+        onpointercancel: () => { clearTimeout(t1); clearInterval(t2); },
+      }, icon(action === "volume_up" ? "i-plus" : "i-minus"));
+    };
+    return h("div", { class: "vol" }, rep("volume_down"),
+      h("div", { class: "vol-read" },
+        h("div", { class: "vol-num", id: "volNum" }, "--"),
+        h("button", { class: "mute", id: "muteBtn", onclick: () => remote("mute_toggle") }, "Mute")),
+      rep("volume_up"));
+  }
+
+  function quickButtons(act) {
+    if (!act.buttons || !act.buttons.length) return null;
+    return h("div", { class: "quick" }, ...act.buttons.map((b) =>
+      h("button", { onclick: () => send(S.devices[b.device] || { id: b.device }, b.command, b.args) }, b.label)));
+  }
+
+  // --------------------------------------------------------------- keyboard
+  function keyboardBanner(nav) {
+    if (!nav || !(nav.state || {}).keyboard_focused) return null;
+    return h("button", { class: "kb-banner", onclick: () => openKeyboard(nav) },
+      icon("i-kbd"), h("span", {}, `${nav.name} is asking for text. Tap to type.`));
+  }
+
+  function sheet(title, body, onClose) {
+    const wrap = h("div", { class: "msheet-wrap", onclick: (e) => { if (e.target === wrap) close(); } });
+    const close = () => { wrap.classList.remove("open"); setTimeout(() => wrap.remove(), 250); onClose && onClose(); };
+    wrap.append(h("div", { class: "msheet" },
+      h("div", { class: "grabber" }),
+      h("div", { class: "msheet-head" }, h("h2", {}, title), h("button", { class: "ibtn", "aria-label": "Close", onclick: close }, icon("i-x"))),
+      body));
+    document.body.append(wrap);
+    requestAnimationFrame(() => wrap.classList.add("open"));
+    return close;
+  }
+
+  function openKeyboard(nav) {
+    const live = can(nav, "text_set");
+    const input = h("input", { class: "kb-input", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "Type here" });
+    input.addEventListener("input", () => {
+      if (!live) return;
+      clearTimeout(kbTimer);
+      kbTimer = setTimeout(() => send(nav, "text_set", { text: input.value }), 250);
+    });
+    let close;
+    const submit = () => {
+      if (live) send(nav, "text_set", { text: input.value }).then(() => send(nav, "select"));
+      else if (can(nav, "text_send")) send(nav, "text_send", { text: input.value });
+      close();
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+    close = sheet("Keyboard", h("div", { class: "kb" },
+      input,
+      h("p", { class: "fhelp" }, live ? "Text appears on the TV as you type." : "Press Send to type this on the TV."),
+      h("div", { class: "actions" },
+        can(nav, "text_clear") ? h("button", { class: "ghost", onclick: () => { input.value = ""; send(nav, "text_clear"); } }, "Clear") : h("span"),
+        h("button", { class: "primary", onclick: submit }, live ? "Done" : "Send"))));
+    setTimeout(() => input.focus(), 300);
+  }
+
+  // --------------------------------------------------------------- apps
+  async function openApps(dev) {
+    const grid = h("div", { class: "apps-grid" }, h("div", { class: "fhelp" }, "Loading apps…"));
+    const filter = h("input", { class: "kb-input", type: "search", placeholder: "Search apps" });
+    let list = [];
+    const draw = () => {
+      const q = filter.value.toLowerCase();
+      put(grid, ...list.filter((a) => !q || a.name.toLowerCase().includes(q)).map((a) =>
+        h("button", { class: "app", onclick: () => { vibrate(); send(dev, "launch_app", { app: a.id }); close(); } },
+          h("span", { class: "app-ico" }, a.name.slice(0, 1).toUpperCase()), h("span", { class: "app-name" }, a.name))));
+      if (!grid.children.length) put(grid, h("div", { class: "fhelp" }, list.length ? "No matches." : "No apps reported by this device."));
+    };
+    filter.addEventListener("input", draw);
+    const close = sheet("Apps", h("div", { class: "apps" }, filter, grid));
+    try { list = await api(`/api/devices/${encodeURIComponent(dev.id)}/apps`); } catch (e) { toast(e.message, true); }
+    draw();
+  }
+
+  M.remote = { render, update };
+})();
