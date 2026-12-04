@@ -104,3 +104,37 @@ def test_sniff():
     assert sniff(b"\xff\xd8\xff\xe0rest") == "jpg"
     assert sniff(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "webp"
     assert sniff(b"<svg") is None
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    return struct.unpack(">II", data[16:24])
+
+
+def test_home_screen_icons_are_served_without_a_token(tmp_path):
+    """Phones fetch the manifest and touch icon without the access token, and need real PNGs to install."""
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f'server: {{data_dir: "{tmp_path / "data"}", api_token: "s3cret-token"}}\ndevices: []\nactivities: []\n')
+    with TestClient(create_app(cfg)) as c:
+        r = c.get("/manifest.webmanifest")
+        assert r.status_code == 200
+        manifest = r.json()
+        assert manifest["display"] == "standalone"
+        pngs = [i for i in manifest["icons"] if i["type"] == "image/png"]
+        assert {"192x192", "512x512"} <= {i["sizes"] for i in pngs}
+        assert any(i["purpose"] == "maskable" for i in pngs)
+        for icon in pngs:
+            r = c.get(icon["src"])
+            assert r.status_code == 200 and r.headers["content-type"] == "image/png", icon["src"]
+            w, h = _png_size(r.content)
+            assert f"{w}x{h}" == icon["sizes"], icon["src"]
+
+        html = c.get("/").text
+        touch = re.search(r'rel="apple-touch-icon" href="([^"]+)"', html).group(1)
+        r = c.get("/" + touch)
+        assert r.status_code == 200 and _png_size(r.content) == (180, 180)
+        assert "apple-mobile-web-app-capable" in html and "mobile-web-app-capable" in html
+
+        sw = c.get("/sw.js").text
+        for path in re.search(r"SHELL = \[(.*?)\]", sw).group(1).replace('"', "").split(", "):
+            assert c.get(path).status_code == 200, path
