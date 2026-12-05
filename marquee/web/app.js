@@ -15,6 +15,7 @@
     sound_mode: ["mode", "Sound mode (e.g. MOVIE)"], raw: ["command", "Raw command"],
     keypress: ["key", "Key name"], color: ["color", "Color #RRGGBB"], color_temp: ["kelvin", "Color temperature (K)"],
   };
+  // set_input has its own picker and sync_state its own button; power_on/off are shown first, explicitly.
   const HIDDEN_CMDS = new Set(["power_on", "power_off", "set_input", "sync_state"]);
 
   function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -272,6 +273,11 @@
         },
       }, c.replace(/_/g, " ")));
 
+    // Explicit on/off. The round power button picks one from the believed state, which can be
+    // wrong; these always send, even if Marquee thinks the device is already in that state.
+    const powerButtons = ["power_on", "power_off"].filter((c) => d.commands.includes(c)).map((c) =>
+      h("button", { class: "pwr-cmd", onclick: () => send(c, { force: true }) }, c === "power_on" ? "Power on" : "Power off"));
+
     let inputSel = null;
     if (d.inputs && d.inputs.length) {
       inputSel = h("select", { onchange: (e) => e.target.value && send("set_input", { input: e.target.value }) },
@@ -294,9 +300,9 @@
         }, icon("i-power")) : null,
       ),
       h("div", { class: "chips" }, chips),
-      (cmdButtons.length || inputSel || sync) ? h("details", { class: "dev-more" },
+      (powerButtons.length || cmdButtons.length || inputSel || sync) ? h("details", { class: "dev-more" },
         h("summary", {}, "Controls"),
-        h("div", { class: "cmds" }, inputSel, ...cmdButtons, sync,
+        h("div", { class: "cmds" }, ...powerButtons, inputSel, ...cmdButtons, sync,
           d.can_read_state ? h("button", { onclick: () => run(api(`/api/devices/${encodeURIComponent(d.id)}/refresh`, "POST")) }, "↻ refresh") : null),
       ) : null,
     );

@@ -91,3 +91,16 @@ def test_web_app_served(client):
     assert r.status_code == 200 and "Marquee" in r.text
     assert client.get("/app.js").status_code == 200
     assert client.get("/settings.js").status_code == 200
+
+
+def test_explicit_power_commands_are_not_skipped_when_forced(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from marquee.api import create_app
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f'server: {{data_dir: "{tmp_path / "data"}"}}\ndevices: [{{id: m, type: mock}}]\nactivities: []\n')
+    with TestClient(create_app(cfg)) as c:
+        assert c.post("/api/devices/m/commands/power_on").json()["skipped"] is False
+        assert c.post("/api/devices/m/commands/power_on").json()["skipped"] is True   # believed already on
+        r = c.post("/api/devices/m/commands/power_on", json={"force": True}).json()  # Devices tab "Power on"
+        assert r["skipped"] is False
