@@ -252,3 +252,28 @@ async def test_backoff_from_apple_tv_says_how_long_to_wait(atv, monkeypatch):
     msg = str(ei.value)
     assert "holding off pairing for 12 seconds" in msg and "Wait about 30 seconds" in msg
     assert not msg.endswith(".")  # the UI adds the full stop
+
+
+def test_pyatv_pairing_crypto_works_with_installed_srptools():
+    """Runs pyatv's real PIN-pairing math (not a fake) against the installed srptools.
+
+    srptools 2.0 made SRPClientSession's ``private`` keyword-only; pyatv 0.18 passes it
+    positionally, so pairing died with a TypeError right after the PIN was entered.
+    """
+    from pyatv.auth.hap_srp import SRPAuthHandler
+    from pyatv.protocols.airplay.srp import LegacySRPAuthHandler, new_credentials
+    from srptools import SRPContext, SRPServerSession, constants
+
+    hap = SRPAuthHandler()
+    hap.initialize()
+    hap.step1("1234")  # Companion + AirPlay 2: the TypeError was raised here
+    ctx = SRPContext("Pair-Setup", "1234", prime=constants.PRIME_3072, generator=constants.PRIME_3072_GEN,
+                     hash_func=__import__("hashlib").sha512)
+    _, verifier, salt = ctx.get_user_data_triplet()  # what the Apple TV holds for this PIN (hex strings)
+    server = SRPServerSession(ctx, verifier)
+    pub, proof = hap.step2(bytes.fromhex(server.public), bytes.fromhex(salt))
+    assert len(pub) == 384 and len(proof) == 64
+
+    legacy = LegacySRPAuthHandler(new_credentials())
+    legacy.initialize()
+    legacy.step1("pyatv", "1234")  # legacy AirPlay pairing uses the same session class
