@@ -177,13 +177,22 @@ class LineConnection:
 
 
 async def udp_send(host: str, port: int, payload: bytes, *, broadcast: bool = False) -> None:
-    loop = asyncio.get_running_loop()
+    """Send one UDP datagram.
+
+    Uses a plain non-blocking sendto: the server runs on uvloop, which doesn't implement
+    loop.sock_sendto() (it raised NotImplementedError, so Wake-on-LAN never left the Pi)."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         if broadcast:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.setblocking(False)
-        await loop.sock_sendto(sock, payload, (host, port))
+        for _ in range(20):  # a full send buffer clears in milliseconds
+            try:
+                sock.sendto(payload, (host, port))
+                return
+            except BlockingIOError:
+                await asyncio.sleep(0.01)
+        raise DriverError(f"UDP send to {host}:{port} failed: send buffer full")
     except OSError as e:
         raise DriverError(f"UDP send to {host}:{port} failed: {e}") from e
     finally:

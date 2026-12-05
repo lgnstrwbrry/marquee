@@ -371,3 +371,25 @@ async def test_webos_power_on_explains_missing_mac(monkeypatch):
 def test_webos_ignores_ip_control_keycode_as_client_key():
     assert make("webos", host="tv", client_key="AB12CD34").client_key is None  # IP Control keycode
     assert make("webos", host="tv", client_key="0123456789abcdef0123456789abcdef").client_key
+
+
+@pytest.mark.parametrize("loop_factory", ["asyncio", "uvloop"])
+def test_udp_send_works_on_the_servers_event_loop(loop_factory):
+    """uvicorn runs on uvloop, which lacks loop.sock_sendto(): Wake-on-LAN raised NotImplementedError."""
+    import socket
+
+    from marquee.drivers.transports import magic_packet, udp_send, wake_device
+    factory = None
+    if loop_factory == "uvloop":
+        uvloop = pytest.importorskip("uvloop")
+        factory = uvloop.new_event_loop
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))
+    rx.settimeout(2)
+    port = rx.getsockname()[1]
+    with asyncio.Runner(loop_factory=factory) as runner:
+        runner.run(udp_send("127.0.0.1", port, b"hello", broadcast=True))
+        assert rx.recvfrom(64)[0] == b"hello"
+        assert runner.run(wake_device(["64:cb:e9:aa:bb:cc"], "127.0.0.1")) > 0  # the full wake path, too
+    rx.close()
+    assert magic_packet("64:cb:e9:aa:bb:cc")[:6] == b"\xff" * 6
