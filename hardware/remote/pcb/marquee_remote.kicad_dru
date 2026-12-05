@@ -1,0 +1,4 @@
+(version 1)
+# Through-hole pins in the pour are also tied in by tracks; one spoke is enough.
+(rule "one thermal spoke is fine"
+  (constraint min_resolved_spokes 1))

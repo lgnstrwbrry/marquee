@@ -1,0 +1,321 @@
+OK   front shell vs PCB
+OK   back shell vs PCB
+OK   front shell vs AMOLED module
+OK   front shell vs switch BACK
+OK   front shell vs switch HOME
+OK   front shell vs switch PLAY
+OK   front shell vs switch UP
+OK   front shell vs switch DOWN
+OK   front shell vs switch LEFT
+OK   front shell vs switch RIGHT
+OK   front shell vs switch OK
+OK   front shell vs switch VOLDN
+OK   front shell vs switch MUTE
+OK   front shell vs switch VOLUP
+OK   front shell vs switch POWER
+OK   front shell vs switch C1
+OK   front shell vs switch C2
+OK   cap BACK vs front shell
+OK   cap BACK vs switch body BACK
+OK   cap BACK vs switch body HOME
+OK   cap BACK vs switch body PLAY
+OK   cap BACK vs switch body UP
+OK   cap BACK vs switch body DOWN
+OK   cap BACK vs switch body LEFT
+OK   cap BACK vs switch body RIGHT
+OK   cap BACK vs switch body OK
+OK   cap BACK vs switch body VOLDN
+OK   cap BACK vs switch body MUTE
+OK   cap BACK vs switch body VOLUP
+OK   cap BACK vs switch body POWER
+OK   cap BACK vs switch body C1
+OK   cap BACK vs switch body C2
+OK   cap HOME vs front shell
+OK   cap HOME vs switch body BACK
+OK   cap HOME vs switch body HOME
+OK   cap HOME vs switch body PLAY
+OK   cap HOME vs switch body UP
+OK   cap HOME vs switch body DOWN
+OK   cap HOME vs switch body LEFT
+OK   cap HOME vs switch body RIGHT
+OK   cap HOME vs switch body OK
+OK   cap HOME vs switch body VOLDN
+OK   cap HOME vs switch body MUTE
+OK   cap HOME vs switch body VOLUP
+OK   cap HOME vs switch body POWER
+OK   cap HOME vs switch body C1
+OK   cap HOME vs switch body C2
+OK   cap PLAY vs front shell
+OK   cap PLAY vs switch body BACK
+OK   cap PLAY vs switch body HOME
+OK   cap PLAY vs switch body PLAY
+OK   cap PLAY vs switch body UP
+OK   cap PLAY vs switch body DOWN
+OK   cap PLAY vs switch body LEFT
+OK   cap PLAY vs switch body RIGHT
+OK   cap PLAY vs switch body OK
+OK   cap PLAY vs switch body VOLDN
+OK   cap PLAY vs switch body MUTE
+OK   cap PLAY vs switch body VOLUP
+OK   cap PLAY vs switch body POWER
+OK   cap PLAY vs switch body C1
+OK   cap PLAY vs switch body C2
+OK   cap UP vs front shell
+OK   cap UP vs switch body BACK
+OK   cap UP vs switch body HOME
+OK   cap UP vs switch body PLAY
+OK   cap UP vs switch body UP
+OK   cap UP vs switch body DOWN
+OK   cap UP vs switch body LEFT
+OK   cap UP vs switch body RIGHT
+OK   cap UP vs switch body OK
+OK   cap UP vs switch body VOLDN
+OK   cap UP vs switch body MUTE
+OK   cap UP vs switch body VOLUP
+OK   cap UP vs switch body POWER
+OK   cap UP vs switch body C1
+OK   cap UP vs switch body C2
+OK   cap DOWN vs front shell
+OK   cap DOWN vs switch body BACK
+OK   cap DOWN vs switch body HOME
+OK   cap DOWN vs switch body PLAY
+OK   cap DOWN vs switch body UP
+OK   cap DOWN vs switch body DOWN
+OK   cap DOWN vs switch body LEFT
+OK   cap DOWN vs switch body RIGHT
+OK   cap DOWN vs switch body OK
+OK   cap DOWN vs switch body VOLDN
+OK   cap DOWN vs switch body MUTE
+OK   cap DOWN vs switch body VOLUP
+OK   cap DOWN vs switch body POWER
+OK   cap DOWN vs switch body C1
+OK   cap DOWN vs switch body C2
+OK   cap LEFT vs front shell
+OK   cap LEFT vs switch body BACK
+OK   cap LEFT vs switch body HOME
+OK   cap LEFT vs switch body PLAY
+OK   cap LEFT vs switch body UP
+OK   cap LEFT vs switch body DOWN
+OK   cap LEFT vs switch body LEFT
+OK   cap LEFT vs switch body RIGHT
+OK   cap LEFT vs switch body OK
+OK   cap LEFT vs switch body VOLDN
+OK   cap LEFT vs switch body MUTE
+OK   cap LEFT vs switch body VOLUP
+OK   cap LEFT vs switch body POWER
+OK   cap LEFT vs switch body C1
+OK   cap LEFT vs switch body C2
+OK   cap RIGHT vs front shell
+OK   cap RIGHT vs switch body BACK
+OK   cap RIGHT vs switch body HOME
+OK   cap RIGHT vs switch body PLAY
+OK   cap RIGHT vs switch body UP
+OK   cap RIGHT vs switch body DOWN
+OK   cap RIGHT vs switch body LEFT
+OK   cap RIGHT vs switch body RIGHT
+OK   cap RIGHT vs switch body OK
+OK   cap RIGHT vs switch body VOLDN
+OK   cap RIGHT vs switch body MUTE
+OK   cap RIGHT vs switch body VOLUP
+OK   cap RIGHT vs switch body POWER
+OK   cap RIGHT vs switch body C1
+OK   cap RIGHT vs switch body C2
+OK   cap OK vs front shell
+OK   cap OK vs switch body BACK
+OK   cap OK vs switch body HOME
+OK   cap OK vs switch body PLAY
+OK   cap OK vs switch body UP
+OK   cap OK vs switch body DOWN
+OK   cap OK vs switch body LEFT
+OK   cap OK vs switch body RIGHT
+OK   cap OK vs switch body OK
+OK   cap OK vs switch body VOLDN
+OK   cap OK vs switch body MUTE
+OK   cap OK vs switch body VOLUP
+OK   cap OK vs switch body POWER
+OK   cap OK vs switch body C1
+OK   cap OK vs switch body C2
+OK   cap VOLDN vs front shell
+OK   cap VOLDN vs switch body BACK
+OK   cap VOLDN vs switch body HOME
+OK   cap VOLDN vs switch body PLAY
+OK   cap VOLDN vs switch body UP
+OK   cap VOLDN vs switch body DOWN
+OK   cap VOLDN vs switch body LEFT
+OK   cap VOLDN vs switch body RIGHT
+OK   cap VOLDN vs switch body OK
+OK   cap VOLDN vs switch body VOLDN
+OK   cap VOLDN vs switch body MUTE
+OK   cap VOLDN vs switch body VOLUP
+OK   cap VOLDN vs switch body POWER
+OK   cap VOLDN vs switch body C1
+OK   cap VOLDN vs switch body C2
+OK   cap MUTE vs front shell
+OK   cap MUTE vs switch body BACK
+OK   cap MUTE vs switch body HOME
+OK   cap MUTE vs switch body PLAY
+OK   cap MUTE vs switch body UP
+OK   cap MUTE vs switch body DOWN
+OK   cap MUTE vs switch body LEFT
+OK   cap MUTE vs switch body RIGHT
+OK   cap MUTE vs switch body OK
+OK   cap MUTE vs switch body VOLDN
+OK   cap MUTE vs switch body MUTE
+OK   cap MUTE vs switch body VOLUP
+OK   cap MUTE vs switch body POWER
+OK   cap MUTE vs switch body C1
+OK   cap MUTE vs switch body C2
+OK   cap VOLUP vs front shell
+OK   cap VOLUP vs switch body BACK
+OK   cap VOLUP vs switch body HOME
+OK   cap VOLUP vs switch body PLAY
+OK   cap VOLUP vs switch body UP
+OK   cap VOLUP vs switch body DOWN
+OK   cap VOLUP vs switch body LEFT
+OK   cap VOLUP vs switch body RIGHT
+OK   cap VOLUP vs switch body OK
+OK   cap VOLUP vs switch body VOLDN
+OK   cap VOLUP vs switch body MUTE
+OK   cap VOLUP vs switch body VOLUP
+OK   cap VOLUP vs switch body POWER
+OK   cap VOLUP vs switch body C1
+OK   cap VOLUP vs switch body C2
+OK   cap POWER vs front shell
+OK   cap POWER vs switch body BACK
+OK   cap POWER vs switch body HOME
+OK   cap POWER vs switch body PLAY
+OK   cap POWER vs switch body UP
+OK   cap POWER vs switch body DOWN
+OK   cap POWER vs switch body LEFT
+OK   cap POWER vs switch body RIGHT
+OK   cap POWER vs switch body OK
+OK   cap POWER vs switch body VOLDN
+OK   cap POWER vs switch body MUTE
+OK   cap POWER vs switch body VOLUP
+OK   cap POWER vs switch body POWER
+OK   cap POWER vs switch body C1
+OK   cap POWER vs switch body C2
+OK   cap C1 vs front shell
+OK   cap C1 vs switch body BACK
+OK   cap C1 vs switch body HOME
+OK   cap C1 vs switch body PLAY
+OK   cap C1 vs switch body UP
+OK   cap C1 vs switch body DOWN
+OK   cap C1 vs switch body LEFT
+OK   cap C1 vs switch body RIGHT
+OK   cap C1 vs switch body OK
+OK   cap C1 vs switch body VOLDN
+OK   cap C1 vs switch body MUTE
+OK   cap C1 vs switch body VOLUP
+OK   cap C1 vs switch body POWER
+OK   cap C1 vs switch body C1
+OK   cap C1 vs switch body C2
+OK   cap C2 vs front shell
+OK   cap C2 vs switch body BACK
+OK   cap C2 vs switch body HOME
+OK   cap C2 vs switch body PLAY
+OK   cap C2 vs switch body UP
+OK   cap C2 vs switch body DOWN
+OK   cap C2 vs switch body LEFT
+OK   cap C2 vs switch body RIGHT
+OK   cap C2 vs switch body OK
+OK   cap C2 vs switch body VOLDN
+OK   cap C2 vs switch body MUTE
+OK   cap C2 vs switch body VOLUP
+OK   cap C2 vs switch body POWER
+OK   cap C2 vs switch body C1
+OK   cap C2 vs switch body C2
+OK   cap BACK vs cap HOME
+OK   cap BACK vs cap PLAY
+OK   cap BACK vs cap UP
+OK   cap BACK vs cap DOWN
+OK   cap BACK vs cap LEFT
+OK   cap BACK vs cap RIGHT
+OK   cap BACK vs cap OK
+OK   cap BACK vs cap VOLDN
+OK   cap BACK vs cap MUTE
+OK   cap BACK vs cap VOLUP
+OK   cap BACK vs cap POWER
+OK   cap BACK vs cap C1
+OK   cap BACK vs cap C2
+OK   cap HOME vs cap PLAY
+OK   cap HOME vs cap UP
+OK   cap HOME vs cap DOWN
+OK   cap HOME vs cap LEFT
+OK   cap HOME vs cap RIGHT
+OK   cap HOME vs cap OK
+OK   cap HOME vs cap VOLDN
+OK   cap HOME vs cap MUTE
+OK   cap HOME vs cap VOLUP
+OK   cap HOME vs cap POWER
+OK   cap HOME vs cap C1
+OK   cap HOME vs cap C2
+OK   cap PLAY vs cap UP
+OK   cap PLAY vs cap DOWN
+OK   cap PLAY vs cap LEFT
+OK   cap PLAY vs cap RIGHT
+OK   cap PLAY vs cap OK
+OK   cap PLAY vs cap VOLDN
+OK   cap PLAY vs cap MUTE
+OK   cap PLAY vs cap VOLUP
+OK   cap PLAY vs cap POWER
+OK   cap PLAY vs cap C1
+OK   cap PLAY vs cap C2
+OK   cap UP vs cap DOWN
+OK   cap UP vs cap LEFT
+OK   cap UP vs cap RIGHT
+OK   cap UP vs cap OK
+OK   cap UP vs cap VOLDN
+OK   cap UP vs cap MUTE
+OK   cap UP vs cap VOLUP
+OK   cap UP vs cap POWER
+OK   cap UP vs cap C1
+OK   cap UP vs cap C2
+OK   cap DOWN vs cap LEFT
+OK   cap DOWN vs cap RIGHT
+OK   cap DOWN vs cap OK
+OK   cap DOWN vs cap VOLDN
+OK   cap DOWN vs cap MUTE
+OK   cap DOWN vs cap VOLUP
+OK   cap DOWN vs cap POWER
+OK   cap DOWN vs cap C1
+OK   cap DOWN vs cap C2
+OK   cap LEFT vs cap RIGHT
+OK   cap LEFT vs cap OK
+OK   cap LEFT vs cap VOLDN
+OK   cap LEFT vs cap MUTE
+OK   cap LEFT vs cap VOLUP
+OK   cap LEFT vs cap POWER
+OK   cap LEFT vs cap C1
+OK   cap LEFT vs cap C2
+OK   cap RIGHT vs cap OK
+OK   cap RIGHT vs cap VOLDN
+OK   cap RIGHT vs cap MUTE
+OK   cap RIGHT vs cap VOLUP
+OK   cap RIGHT vs cap POWER
+OK   cap RIGHT vs cap C1
+OK   cap RIGHT vs cap C2
+OK   cap OK vs cap VOLDN
+OK   cap OK vs cap MUTE
+OK   cap OK vs cap VOLUP
+OK   cap OK vs cap POWER
+OK   cap OK vs cap C1
+OK   cap OK vs cap C2
+OK   cap VOLDN vs cap MUTE
+OK   cap VOLDN vs cap VOLUP
+OK   cap VOLDN vs cap POWER
+OK   cap VOLDN vs cap C1
+OK   cap VOLDN vs cap C2
+OK   cap MUTE vs cap VOLUP
+OK   cap MUTE vs cap POWER
+OK   cap MUTE vs cap C1
+OK   cap MUTE vs cap C2
+OK   cap VOLUP vs cap POWER
+OK   cap VOLUP vs cap C1
+OK   cap VOLUP vs cap C2
+OK   cap POWER vs cap C1
+OK   cap POWER vs cap C2
+OK   cap C1 vs cap C2
+OK   battery vs back shell
+OK   pusher-to-plunger gap at rest = 0.10 mm (travel to operate 0.55 mm)
+OK   flange to switch body clearance = 1.10 mm

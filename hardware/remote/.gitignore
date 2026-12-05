@@ -1,0 +1,8 @@
+__pycache__/
+cad/out/
+pcb/build/
+pcb/fab/gerbers/
+*.kicad_prl
+*-backups/
+fp-info-cache
+pcb/fab/
