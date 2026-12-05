@@ -272,7 +272,7 @@ def test_pyatv_pairing_crypto_works_with_installed_srptools():
     _, verifier, salt = ctx.get_user_data_triplet()  # what the Apple TV holds for this PIN (hex strings)
     server = SRPServerSession(ctx, verifier)
     pub, proof = hap.step2(bytes.fromhex(server.public), bytes.fromhex(salt))
-    assert len(pub) == 384 and len(proof) == 64
+    assert 380 <= len(pub) <= 384 and len(proof) == 64  # big-endian number: a leading zero byte drops
 
     legacy = LegacySRPAuthHandler(new_credentials())
     legacy.initialize()
