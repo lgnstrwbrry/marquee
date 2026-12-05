@@ -56,6 +56,21 @@
   }
 
   function render() {
+    try { draw(); } catch (e) { showError(e); }
+  }
+
+  // Say what broke instead of leaving an empty screen (and never re-enter draw from here).
+  function showError(e) {
+    console.error("remote failed", e);
+    shape = "";
+    $("#remoteEmpty").classList.add("hidden");
+    $("#remote").classList.remove("hidden");
+    put($("#remote"), h("div", { class: "empty" },
+      "The remote couldn't be drawn: " + (e && e.message ? e.message : e) +
+      ". Please send this message along with which activity is running."));
+  }
+
+  function draw() {
     const show = live();
     $("#remoteEmpty").classList.toggle("hidden", !!show);
     $("#remote").classList.toggle("hidden", !show);
@@ -83,6 +98,10 @@
   }
 
   function update() {
+    try { refresh(); } catch (e) { showError(e); }
+  }
+
+  function refresh() {
     if (!live()) return render();
     if (signature() !== shape) return render();
     const { tr, vol } = devices();

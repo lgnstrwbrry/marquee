@@ -42,12 +42,21 @@
   }
   const icon = (id) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#" + id); s.append(u); return s; };
 
-  function toast(msg, isError = false) {
+  // Phones have no developer console: show script errors instead of failing silently.
+  const reportError = (what, err) => {
+    const msg = (err && (err.message || err.reason || err)) || "unknown error";
+    console.error(what, err);
+    try { toast(`${what}: ${msg}`, true, 8000); } catch { /* toast not ready yet */ }
+  };
+  window.addEventListener("error", (e) => reportError("Display error", e.error || e.message));
+  window.addEventListener("unhandledrejection", (e) => reportError("Display error", e.reason));
+
+  function toast(msg, isError = false, ms = 2600) {
     const t = $("#toast");
     t.textContent = msg;
     t.className = "toast show" + (isError ? " error" : "");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => (t.className = "toast"), 2600);
+    toast._t = setTimeout(() => (t.className = "toast"), ms);
   }
 
   async function api(path, method = "GET", body) {
