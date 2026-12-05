@@ -25,9 +25,10 @@ Give every device a **DHCP reservation**, because the config points at IPs.
 5. **Check the HDMI outputs.** With eiscp-test, select Main, then Sub, then Main+Sub on the receiver and note the `HDO` values. The config assumes `01` main, `02` sub, `03` both.
 
 ## 2. LG C5
-1. **Settings → General → Devices → TV Management / External Devices → "Turn on via Wi-Fi"** (also called "Wake on LAN"): **On**. The menu location varies by webOS version.
-2. Put the TV's **MAC address for the interface you actually use** in `LG_TV_MAC`. If it's on Ethernet, use the wired MAC.
-3. In Marquee: **Settings › LG C5 › Pair**, then accept the prompt on the TV. The key is stored in the device's private data folder.
+1. **Turn on Wake-on-LAN on the TV.** On the C5 and other 2025 models it's **Settings → Support → IP Control Settings → Wake On LAN**; on older models, **General → Devices → TV On With Mobile → Turn on via Wi-Fi**. Once IP Control is set up, Wake-on-LAN is the only way to turn the TV on over the network.
+2. **Set the Wake-on-LAN MAC** under **Settings › LG C5**, using the MAC for the connection the TV actually uses (wired and Wi-Fi are different). Marquee also learns the TV's real MAC whenever the TV is on and wakes that one too, so a wrong entry gets corrected after the TV has been on once while Marquee is running.
+3. In Marquee: **Settings › LG C5 › Pair**, then accept the prompt on the TV. The key is stored in the device's private data folder. Leave **Client key** empty. The 8-character code from LG's IP Control menu is for a different protocol and isn't used here.
+4. **On Wi-Fi**, also turn on **Always Ready** so the TV's network stays awake in standby. Wired Ethernet wakes more reliably.
 5. **Check the input.** The config assumes the receiver feeds **HDMI 2**, the C5's eARC port. If not, change `inputs: {avr: HDMI_2}`.
 
 ## 3. Apple TV 4K

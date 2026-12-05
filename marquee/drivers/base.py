@@ -239,6 +239,11 @@ class Driver:
 
     # -- description for the API ---------------------------------------------
 
+    def wake_macs(self) -> list[str]:
+        """MAC addresses to wake before power_on: the configured one plus any the driver learned."""
+        macs = [self.config.wake_on_lan, self.load_credential("mac") if self.storage else None]
+        return [m for m in dict.fromkeys(str(x).upper() for x in macs if x)]
+
     def describe(self) -> dict[str, Any]:
         return {
             "id": self.id,

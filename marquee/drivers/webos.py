@@ -21,8 +21,10 @@ Config::
 from __future__ import annotations
 
 import asyncio
+import re
 
 from .base import Driver, DriverError
+from .transports import neighbor_mac, wake_device
 
 BUTTONS = {
     "up": "UP", "down": "DOWN", "left": "LEFT", "right": "RIGHT", "select": "ENTER",
@@ -38,13 +40,20 @@ class WebOSDriver(Driver):
     options_schema = [{'key': 'host', 'label': 'Host / IP', 'type': 'host', 'required': True}, {'key': 'client_key', 'label': 'Client key', 'type': 'secret', 'help': 'python -m marquee.tools webos-pair <tv-ip>'}, {'key': 'apps', 'label': 'Apps', 'type': 'map', 'help': 'name -> webOS app id (netflix, youtube.leanback.v4, cdp-30 = Plex)'}, {'key': 'wake_timeout', 'label': 'Wake timeout (s)', 'type': 'float', 'default': 20}]
     input_presets = {'HDMI 1': 'HDMI_1', 'HDMI 2': 'HDMI_2', 'HDMI 3': 'HDMI_3', 'HDMI 4': 'HDMI_4'}
     input_help = 'webOS input ids'
-    setup_help = "Enable 'Turn on via Wi-Fi/LAN' and set the Wake-on-LAN MAC below. Save, then press Pair and accept on the TV."
+    setup_help = ("Turn on Wake-on-LAN on the TV (2025 models: Settings > Support > IP Control Settings > Wake On LAN; "
+                  "older: General > Devices > TV On With Mobile > Turn on via Wi-Fi) and set the Wake-on-LAN MAC below. "
+                  "Save, then press Pair and accept the prompt on the TV. Leave Client key empty: Pair fills it in.")
 
 
     def __init__(self, config) -> None:
         super().__init__(config)
         self.host = self.opt("host")
         self.client_key = self.opt("client_key", None) or None
+        if self.client_key and not re.fullmatch(r"[0-9a-fA-F]{32}", str(self.client_key).strip()):
+            # e.g. the 8-character keycode from LG's IP Control menu, which is for a different protocol
+            self.log.warning("ignoring Client key %r: webOS keys are 32 hex characters (use Pair to get one)",
+                             self.client_key)
+            self.client_key = None
         self.apps: dict[str, str] = dict(self.opt("apps", {}) or {})
         self.wake_timeout = float(self.opt("wake_timeout", 20))
         self._client = None
@@ -97,8 +106,25 @@ class WebOSDriver(Driver):
             if not self.client_key and getattr(c, "client_key", None):
                 self.log.warning("LG TV paired; set client_key to %s", c.client_key)
             self.update(online=True)
+            self._learn_mac()
             self._read_state(c)
             return c
+
+    def _learn_mac(self) -> None:
+        """Remember the TV's real MAC while it's on, so Wake-on-LAN doesn't depend on typing
+        the right one (LG TVs have separate Ethernet and Wi-Fi MACs; only the active one wakes)."""
+        mac = neighbor_mac(self.host)
+        if not mac or mac == self.load_credential("mac"):
+            return
+        try:
+            self.save_credential("mac", mac)
+        except DriverError:
+            return
+        configured = (self.config.wake_on_lan or "").upper().replace("-", ":")
+        if configured and configured != mac:
+            self.log.warning("the TV's MAC is %s but Wake-on-LAN is set to %s; waking both", mac, configured)
+        else:
+            self.log.info("learned the TV's MAC for Wake-on-LAN: %s", mac)
 
     async def _on_state(self, *_args) -> None:
         if self._client is not None:
@@ -143,10 +169,11 @@ class WebOSDriver(Driver):
     # -- commands ------------------------------------------------------------------
 
     async def cmd_power_on(self) -> None:
-        # The DeviceManager sends Wake-on-LAN first (wake_on_lan option). The
-        # TV's network takes a few seconds to come up, so keep trying to connect.
+        # The DeviceManager sends the first Wake-on-LAN. The TV's network takes a few seconds
+        # to come up and a TV in deep standby can miss a packet, so keep waking while we wait.
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.wake_timeout
+        macs = self.wake_macs()
         while True:
             c = await self._connect(quiet=True)
             if c is not None:
@@ -159,8 +186,23 @@ class WebOSDriver(Driver):
                 self.update(power="on")
                 return
             if loop.time() >= deadline:
-                raise DriverError("LG TV did not wake up (check Wake-on-LAN setting and MAC address)")
+                raise DriverError(self._wake_failure(macs))
+            if macs:
+                try:
+                    await wake_device(macs, self.host, self.opt("wol_broadcast", None))
+                except DriverError as e:
+                    self.log.warning("Wake-on-LAN: %s", e)
             await asyncio.sleep(1.5)
+
+    def _wake_failure(self, macs: list[str]) -> str:
+        if not macs:
+            return ("LG TV is off and can only be turned on with Wake-on-LAN: add its MAC address under "
+                    "Settings > this TV > Wake-on-LAN MAC (or turn the TV on once so Marquee can learn it)")
+        return (f"LG TV didn't wake within {self.wake_timeout:g}s (Wake-on-LAN sent to {', '.join(macs)}). On the TV "
+                "turn on Wake-on-LAN: 2025 models under Settings > Support > IP Control Settings > Wake On LAN, "
+                "older ones under General > Devices > TV On With Mobile > Turn on via Wi-Fi. The MAC must be the "
+                "one for the connection the TV uses (wired and Wi-Fi differ); Marquee learns the right one each "
+                "time the TV is on")
 
     async def cmd_power_off(self) -> None:
         c = await self._connect(quiet=True)

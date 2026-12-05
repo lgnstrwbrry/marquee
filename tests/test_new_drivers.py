@@ -299,3 +299,75 @@ async def test_ir_code_sequences():
     assert d.sent == ["jvc:73:06", "jvc:73:06"]
     assert "sendir,1:1," in d._build("jvc:73:05")
     assert BroadlinkIRDriver  # imported for coverage of module
+
+
+# --- Wake-on-LAN reliability -----------------------------------------------------
+
+def test_wake_targets_cover_the_devices_network():
+    import ipaddress
+
+    from marquee.drivers.transports import wake_targets
+    nets = [ipaddress.ip_network("192.168.1.0/24"), ipaddress.ip_network("10.42.0.0/24")]
+    assert wake_targets("192.168.1.30", networks=nets) == ["255.255.255.255", "192.168.1.255", "192.168.1.30"]
+    assert wake_targets("10.0.5.9", networks=nets) == ["255.255.255.255", "10.0.5.255", "10.0.5.9"]  # /24 guess
+    assert wake_targets("lg-tv.local", networks=nets) == ["255.255.255.255"]
+
+
+def test_neighbor_mac_reads_the_arp_table():
+    from marquee.drivers.transports import neighbor_mac
+    table = ("IP address       HW type     Flags       HW address            Mask     Device\n"
+             "192.168.1.30     0x1         0x2         64:cb:e9:aa:bb:cc     *        eth0\n"
+             "192.168.1.31     0x1         0x0         00:00:00:00:00:00     *        eth0\n")
+    assert neighbor_mac("192.168.1.30", table) == "64:CB:E9:AA:BB:CC"
+    assert neighbor_mac("192.168.1.31", table) is None
+
+
+async def test_webos_learns_mac_and_keeps_waking(monkeypatch, tmp_path):
+    import marquee.drivers.webos as webos
+
+    sent = []
+
+    async def fake_wake(macs, host=None, broadcast=None):
+        sent.append(list(macs))
+        return 1
+
+    monkeypatch.setattr(webos, "wake_device", fake_wake)
+    monkeypatch.setattr(webos, "neighbor_mac", lambda ip: "64:CB:E9:AA:BB:CC")
+    d = make("webos", host="192.168.1.30", wake_on_lan="aa:bb:cc:dd:ee:01", wake_timeout=5)
+    d.storage = tmp_path
+    fake = FakeWebOs()
+    d._make_client = lambda: fake
+    await d.refresh()  # TV on: Marquee learns its real MAC
+    assert d.wake_macs() == ["AA:BB:CC:DD:EE:01", "64:CB:E9:AA:BB:CC"]
+
+    attempts = {"n": 0}
+
+    async def flaky_connect():
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            raise OSError("no route to host")
+        fake.connected = True
+
+    fake.connected, fake.tv_state.is_on = False, False
+    fake.connect = flaky_connect
+    await d.execute("power_on")
+    assert d.state["power"] == "on"
+    assert len(sent) == 2 and sent[0] == ["AA:BB:CC:DD:EE:01", "64:CB:E9:AA:BB:CC"]  # resent while waiting
+
+
+async def test_webos_power_on_explains_missing_mac(monkeypatch):
+    d = make("webos", host="192.168.1.30", wake_timeout=0.1)
+    fake = FakeWebOs()
+
+    async def down():
+        raise OSError("no route to host")
+
+    fake.connect = down
+    d._make_client = lambda: fake
+    with pytest.raises(DriverError, match="Wake-on-LAN MAC"):
+        await d.execute("power_on")
+
+
+def test_webos_ignores_ip_control_keycode_as_client_key():
+    assert make("webos", host="tv", client_key="AB12CD34").client_key is None  # IP Control keycode
+    assert make("webos", host="tv", client_key="0123456789abcdef0123456789abcdef").client_key

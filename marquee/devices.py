@@ -10,7 +10,7 @@ from typing import Any
 
 from .config import AppConfig
 from .drivers import Driver, DriverError, UnsupportedCommand, get_driver_class
-from .drivers.transports import wake_on_lan
+from .drivers.transports import wake_device
 from .events import EventBus
 
 log = logging.getLogger(__name__)
@@ -134,9 +134,9 @@ class DeviceManager:
                 return {"device": device_id, "command": command, "skipped": True, "reason": f"already {p}"}
 
         dc = d.config
-        if command == "power_on" and dc.wake_on_lan:
+        if command == "power_on" and (macs := d.wake_macs()):
             try:
-                await wake_on_lan(dc.wake_on_lan, str(dc.options.get("wol_broadcast", "255.255.255.255")))
+                await wake_device(macs, dc.options.get("host"), dc.options.get("wol_broadcast"))
                 await asyncio.sleep(float(dc.options.get("wol_delay", 2)))
             except DriverError as e:
                 self.bus.log(f"{device_id}: Wake-on-LAN failed: {e}", "warning", device=device_id)
