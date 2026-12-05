@@ -21,6 +21,7 @@ Config::
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -39,6 +40,19 @@ _SWIPES = {  # finger movement on a 0..1000 touch surface
     "left": (700, 500, 300, 500), "right": (300, 500, 700, 500),
 }
 _PAIR_PROTOCOLS = ("Companion", "AirPlay")
+_PAIR_HINT = {
+    "AirPlay": "On the Apple TV open Settings > AirPlay and HomeKit > Allow Access, choose "
+               "'Anyone on the Same Network' or 'Everyone' (with Require Password off), then pair again.",
+    "Companion": "Make sure the Apple TV is awake and not showing another pairing prompt, then try again.",
+    "any": "Make sure the Apple TV is awake and on the same network, then try again.",
+}
+
+
+async def _close_quietly(handler) -> None:
+    try:
+        await handler.close()
+    except Exception:
+        pass
 
 
 class AppleTVDriver(Driver):
@@ -194,6 +208,9 @@ class AppleTVDriver(Driver):
             raise DriverError(f"Apple TV: {e}") from e
 
     async def refresh(self) -> None:
+        if self._pairing:  # leave the Apple TV alone while it shows a PIN
+            return
+
         async def q(atv):
             self._read_power(atv)
             try:
@@ -214,21 +231,44 @@ class AppleTVDriver(Driver):
         from pyatv.const import Protocol
 
         await self._cancel_pairing()
+        self._drop()  # a live session can make the Apple TV refuse pair-setup
         conf = await self._scan()
-        todo = [p for p in _PAIR_PROTOCOLS if conf.get_service(getattr(Protocol, p)) is not None]
+        todo, disabled = [], []
+        for p in _PAIR_PROTOCOLS:
+            svc = conf.get_service(getattr(Protocol, p))
+            if svc is None:
+                continue
+            req = getattr(getattr(svc, "pairing", None), "name", None)  # pyatv PairingRequirement
+            if req in ("NotNeeded", "Unsupported"):
+                continue
+            if req == "Disabled":
+                disabled.append(p)
+                continue
+            todo.append(p)
         if not todo:
-            raise DriverError("this Apple TV offers no pairable protocols")
-        self._pairing = {"conf": conf, "todo": todo, "handler": None}
+            if disabled:
+                raise DriverError(f"the Apple TV has pairing turned off for {' and '.join(disabled)}. "
+                                  + _PAIR_HINT["AirPlay"])  # both follow the Allow Access setting
+            return {"done": True, "message": "This Apple TV doesn't ask for pairing, so there's no PIN to enter."}
+        self._pairing = {"conf": conf, "todo": todo, "total": len(todo), "handler": None}
         return await self._pair_next(pyatv, Protocol)
 
     async def _pair_next(self, pyatv, Protocol) -> dict[str, Any]:
         st = self._pairing
         proto = st["todo"][0]
-        handler = await pyatv.pair(st["conf"], getattr(Protocol, proto), asyncio.get_running_loop())
-        await handler.begin()
+        handler = None
+        try:
+            handler = await pyatv.pair(st["conf"], getattr(Protocol, proto), asyncio.get_running_loop())
+            await asyncio.wait_for(handler.begin(), 20)
+        except Exception as e:
+            if handler is not None:
+                await _close_quietly(handler)
+            self._pairing = None
+            raise self._pair_error(proto, e, "start") from e
         st["handler"] = handler
+        step = st["total"] - len(st["todo"]) + 1
         return {"needs_code": True, "step": proto,
-                "message": f"Enter the 4-digit PIN shown on the Apple TV ({proto}, step {len(_PAIR_PROTOCOLS) - len(st['todo']) + 1} of {len(_PAIR_PROTOCOLS)})."}
+                "message": f"Enter the 4-digit PIN shown on the Apple TV ({proto}, step {step} of {st['total']})."}
 
     async def pair_finish(self, code: str | None = None) -> dict[str, Any]:
         import pyatv
@@ -237,15 +277,22 @@ class AppleTVDriver(Driver):
         st = self._pairing
         if not st or not st.get("handler"):
             raise DriverError("start pairing first")
+        pin = str(code or "").strip()
+        if not re.fullmatch(r"\d{4}", pin):
+            raise DriverError("enter the 4-digit PIN shown on the Apple TV")
         handler, proto = st["handler"], st["todo"][0]
         try:
-            handler.pin(str(code or "").strip())
-            await handler.finish()
+            handler.pin(pin)
+            await asyncio.wait_for(handler.finish(), 20)
             if not handler.has_paired:
-                raise DriverError("wrong PIN, try again")
+                raise DriverError("wrong PIN")
             self.save_credential(proto.lower(), handler.service.credentials)
+        except Exception as e:
+            self._pairing = None  # the Apple TV drops its PIN after a failed attempt
+            err = e if isinstance(e, DriverError) else self._pair_error(proto, e, "finish")
+            raise DriverError(f"{err} Tap Pair to start again.") from e
         finally:
-            await handler.close()
+            await _close_quietly(handler)
             st["handler"] = None
         st["todo"].pop(0)
         if st["todo"]:
@@ -253,6 +300,19 @@ class AppleTVDriver(Driver):
         self._pairing = None
         self._drop()  # reconnect with the new credentials
         return {"done": True, "message": "Apple TV paired."}
+
+    def _pair_error(self, proto: str, e: BaseException, stage: str) -> DriverError:
+        """Turn whatever pyatv raised into a message the person can act on (traceback goes to the log)."""
+        self.log.warning("Apple TV %s pairing failed at %s", proto, stage, exc_info=e)
+        detail = str(e).strip() or type(e).__name__
+        if isinstance(e, (asyncio.TimeoutError, TimeoutError)):
+            return DriverError(f"{proto} pairing timed out. Wake the Apple TV (press a button on its remote) and try again.")
+        if isinstance(e, OSError) or type(e).__name__ == "ConnectionFailedError":  # pyatv wraps OSError
+            return DriverError(f"couldn't connect to the Apple TV for {proto} pairing ({detail}). "
+                               "Check that it's awake and on the same network as Marquee.")
+        if stage == "finish" and any(w in detail.lower() for w in ("auth", "pin", "verif", "proof", "0x02")):
+            return DriverError(f"{proto} pairing failed: the PIN was wrong or expired.")
+        return DriverError(f"{proto} pairing failed: {detail}. " + _PAIR_HINT.get(proto, _PAIR_HINT["any"]))
 
     async def _cancel_pairing(self) -> None:
         if self._pairing and self._pairing.get("handler"):

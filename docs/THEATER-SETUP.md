@@ -32,6 +32,8 @@ Give every device a **DHCP reservation**, because the config points at IPs.
 
 ## 3. Apple TV 4K
 **Settings › Apple TV 4K › Pair**, then type the PIN the Apple TV shows. You'll be asked twice: once for Companion (remote, touchpad, keyboard, apps) and once for AirPlay (Now Playing and artwork).
+If pairing says it's turned off or refused, open **Settings → AirPlay and HomeKit → Allow Access** on the Apple TV and choose **Anyone on the Same Network** (or **Everyone**) with **Require Password** off. "Only People Sharing This Home" blocks pairing with anything outside your Apple Home. Wake the Apple TV before pairing; a PIN only lasts for one try, so tap **Pair** again after a wrong PIN.
+
 On the Apple TV, set **Settings → Remotes and Devices → Control TVs and Receivers: Off** if HDMI-CEC starts fighting the activities (for example, by turning the receiver back on).
 
 ## 4. Zidoo Z9X

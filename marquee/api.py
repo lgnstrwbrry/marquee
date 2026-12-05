@@ -193,6 +193,13 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
     async def _config(_: Request, e: ConfigError):
         return JSONResponse({"detail": str(e)}, status_code=422)
 
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, e: Exception):
+        # Say what went wrong instead of a bare "Internal Server Error"; the traceback is logged.
+        log.error("unhandled error on %s %s", request.method, request.url.path, exc_info=e)
+        detail = f"{type(e).__name__}: {e}".strip().rstrip(":")
+        return JSONResponse({"detail": "Unexpected error: " + detail[:300]}, status_code=500)
+
     async def maybe_wait(task: asyncio.Task | None, wait: bool) -> dict[str, Any]:
         if wait and task is not None:
             await task

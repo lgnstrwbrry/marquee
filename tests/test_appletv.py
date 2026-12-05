@@ -148,3 +148,97 @@ async def test_remote_commands(atv):
     assert [a["name"] for a in apps] == ["Netflix", "TV"]
     caps = d.describe()["capabilities"]
     assert {"touchpad", "keyboard", "now_playing", "apps"} <= set(caps) and d.describe()["supports_pairing"]
+
+
+# -- pairing failures: every pyatv error must come back as a readable message, never a 500 --------
+
+def _failing_pair(monkeypatch, exc, closed):
+    class Bad:
+        service = SimpleNamespace(credentials=None)
+
+        async def begin(self):
+            raise exc
+
+        async def close(self):
+            closed.append(True)
+
+    async def pair(c, proto, loop, **k):
+        return Bad()
+
+    monkeypatch.setattr(pyatv, "pair", pair)
+
+
+async def test_pairing_error_from_pyatv_is_explained(atv, monkeypatch):
+    d, _, _ = atv
+    closed = []
+    _failing_pair(monkeypatch, pyatv.exceptions.PairingError("pair setup failed"), closed)
+    with pytest.raises(DriverError, match="Companion pairing failed: pair setup failed"):
+        await d.pair_start()
+    assert closed == [True]  # the half-open pairing connection is closed
+    with pytest.raises(DriverError, match="start pairing first"):
+        await d.pair_finish("1234")
+
+
+@pytest.mark.parametrize("exc", [ConnectionRefusedError(111, "Connection refused"),
+                                 pyatv.exceptions.ConnectionFailedError("[Errno 113] No route to host")])
+async def test_pairing_connection_failure_is_explained(atv, monkeypatch, exc):
+    d, _, _ = atv
+    _failing_pair(monkeypatch, exc, [])
+    with pytest.raises(DriverError, match="couldn't connect to the Apple TV"):
+        await d.pair_start()
+
+
+async def test_airplay_pairing_failure_points_to_allow_access(atv, monkeypatch):
+    d, _, conf = atv
+    req = {Protocol.AirPlay: SimpleNamespace(pairing=pyatv.const.PairingRequirement.Mandatory)}
+    monkeypatch.setattr(conf, "get_service", lambda p: req.get(p))
+    _failing_pair(monkeypatch, pyatv.exceptions.PairingError("access denied"), [])
+    with pytest.raises(DriverError, match="Allow Access"):
+        await d.pair_start()
+
+
+async def test_pairing_respects_pairing_requirements(atv, monkeypatch):
+    d, _, conf = atv
+    PR = pyatv.const.PairingRequirement
+    services = {Protocol.Companion: SimpleNamespace(pairing=PR.Mandatory), Protocol.AirPlay: SimpleNamespace(pairing=PR.NotNeeded)}
+    monkeypatch.setattr(conf, "get_service", lambda p: services.get(p))
+    r = await d.pair_start()
+    assert "Companion, step 1 of 1" in r["message"]
+    assert (await d.pair_finish("1234"))["done"]
+
+    services = {Protocol.Companion: SimpleNamespace(pairing=PR.Disabled), Protocol.AirPlay: SimpleNamespace(pairing=PR.Disabled)}
+    with pytest.raises(DriverError, match="pairing turned off for Companion and AirPlay.*Allow Access"):
+        await d.pair_start()
+
+    services = {Protocol.Companion: SimpleNamespace(pairing=PR.Unsupported), Protocol.AirPlay: SimpleNamespace(pairing=PR.NotNeeded)}
+    assert (await d.pair_start())["done"]  # nothing to pair is not an error
+
+
+async def test_pin_must_be_four_digits_and_polling_pauses_while_pairing(atv):
+    d, fake, _ = atv
+    await d.pair_start()
+    with pytest.raises(DriverError, match="4-digit PIN"):
+        await d.pair_finish("12a4")
+    fake.log.clear()
+    await d.refresh()
+    assert fake.log == []  # no connection attempts while the PIN is on screen
+    assert (await d.pair_finish("1234"))["needs_code"]  # still in the same pairing session
+
+
+def test_unexpected_api_errors_are_described(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from marquee.api import create_app
+    from marquee.drivers.mock import MockDriver
+
+    async def boom(self):
+        raise RuntimeError("socket went away")
+
+    monkeypatch.setattr(MockDriver, "supports_pairing", True, raising=False)
+    monkeypatch.setattr(MockDriver, "pair_start", boom)
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f'server: {{data_dir: "{tmp_path / "data"}"}}\ndevices: [{{id: m, type: mock}}]\nactivities: []\n')
+    with TestClient(create_app(cfg), raise_server_exceptions=False) as c:
+        r = c.post("/api/devices/m/pair/start")
+    assert r.status_code == 500
+    assert r.json()["detail"] == "Unexpected error: RuntimeError: socket went away"
