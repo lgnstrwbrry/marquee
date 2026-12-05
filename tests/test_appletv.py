@@ -242,3 +242,13 @@ def test_unexpected_api_errors_are_described(tmp_path, monkeypatch):
         r = c.post("/api/devices/m/pair/start")
     assert r.status_code == 500
     assert r.json()["detail"] == "Unexpected error: RuntimeError: socket went away"
+
+
+async def test_backoff_from_apple_tv_says_how_long_to_wait(atv, monkeypatch):
+    d, _, _ = atv
+    _failing_pair(monkeypatch, pyatv.exceptions.PairingError("Error=BackOff, BackOff=12s, SeqNo=M2"), [])
+    with pytest.raises(DriverError) as ei:
+        await d.pair_start()
+    msg = str(ei.value)
+    assert "holding off pairing for 12 seconds" in msg and "Wait about 30 seconds" in msg
+    assert not msg.endswith(".")  # the UI adds the full stop

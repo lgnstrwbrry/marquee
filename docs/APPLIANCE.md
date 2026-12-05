@@ -40,7 +40,7 @@ The update source is set at build time (`MARQUEE_UPDATE_REPO`, from the repo tha
 
 ```bash
 # bump marquee/__init__.py and pyproject.toml to the new version, then:
-git tag v0.4.2 && git push --tags
+git tag v0.4.3 && git push --tags
 ```
 
 `.github/workflows/release.yml` then:

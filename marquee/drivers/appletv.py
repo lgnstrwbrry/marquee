@@ -42,9 +42,9 @@ _SWIPES = {  # finger movement on a 0..1000 touch surface
 _PAIR_PROTOCOLS = ("Companion", "AirPlay")
 _PAIR_HINT = {
     "AirPlay": "On the Apple TV open Settings > AirPlay and HomeKit > Allow Access, choose "
-               "'Anyone on the Same Network' or 'Everyone' (with Require Password off), then pair again.",
-    "Companion": "Make sure the Apple TV is awake and not showing another pairing prompt, then try again.",
-    "any": "Make sure the Apple TV is awake and on the same network, then try again.",
+               "'Anyone on the Same Network' or 'Everyone' (with Require Password off), then pair again",
+    "Companion": "Make sure the Apple TV is awake and not showing another pairing prompt, then try again",
+    "any": "Make sure the Apple TV is awake and on the same network, then try again",
 }
 
 
@@ -290,7 +290,7 @@ class AppleTVDriver(Driver):
         except Exception as e:
             self._pairing = None  # the Apple TV drops its PIN after a failed attempt
             err = e if isinstance(e, DriverError) else self._pair_error(proto, e, "finish")
-            raise DriverError(f"{err} Tap Pair to start again.") from e
+            raise DriverError(f"{str(err).rstrip('.')}. Tap Pair to start again") from e
         finally:
             await _close_quietly(handler)
             st["handler"] = None
@@ -304,14 +304,20 @@ class AppleTVDriver(Driver):
     def _pair_error(self, proto: str, e: BaseException, stage: str) -> DriverError:
         """Turn whatever pyatv raised into a message the person can act on (traceback goes to the log)."""
         self.log.warning("Apple TV %s pairing failed at %s", proto, stage, exc_info=e)
-        detail = str(e).strip() or type(e).__name__
+        detail = (str(e).strip() or type(e).__name__).rstrip(".")
+        if m := re.search(r"BackOff=(\d+)", detail):
+            secs = int(m.group(1))
+            return DriverError(f"the Apple TV is holding off pairing for {secs} seconds after earlier attempts. "
+                               f"Wait about {max(30, secs * 2)} seconds without trying, then tap Pair once; every "
+                               "attempt during the wait makes it longer. If the wait keeps growing, restart the "
+                               "Apple TV (Settings > System > Restart) and pair once")
         if isinstance(e, (asyncio.TimeoutError, TimeoutError)):
-            return DriverError(f"{proto} pairing timed out. Wake the Apple TV (press a button on its remote) and try again.")
+            return DriverError(f"{proto} pairing timed out. Wake the Apple TV (press a button on its remote) and try again")
         if isinstance(e, OSError) or type(e).__name__ == "ConnectionFailedError":  # pyatv wraps OSError
             return DriverError(f"couldn't connect to the Apple TV for {proto} pairing ({detail}). "
-                               "Check that it's awake and on the same network as Marquee.")
+                               "Check that it's awake and on the same network as Marquee")
         if stage == "finish" and any(w in detail.lower() for w in ("auth", "pin", "verif", "proof", "0x02")):
-            return DriverError(f"{proto} pairing failed: the PIN was wrong or expired.")
+            return DriverError(f"{proto} pairing failed: the PIN was wrong or expired")
         return DriverError(f"{proto} pairing failed: {detail}. " + _PAIR_HINT.get(proto, _PAIR_HINT["any"]))
 
     async def _cancel_pairing(self) -> None:

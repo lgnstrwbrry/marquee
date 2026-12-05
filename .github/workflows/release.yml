@@ -1,4 +1,4 @@
-# Tag a version (git tag v0.4.2 && git push --tags) to build:
+# Tag a version (git tag v0.4.3 && git push --tags) to build:
 #   * the Python wheel + SHA256SUMS (used by in-app updates)
 #   * the Raspberry Pi image (marquee-<version>-arm64.img.xz)
 #   * a Raspberry Pi Imager repository file (marquee-imager.json)

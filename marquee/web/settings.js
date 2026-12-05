@@ -598,7 +598,7 @@
     if (editor.test) {
       const t = editor.test;
       testBox.append(h("div", { class: "banner " + (t.ok ? "ok" : "bad") },
-        t.msg ? t.msg + " " : t.ok ? "Connected. " : "Failed: " + (t.error || "no response") + ". ",
+        t.msg ? t.msg + " " : t.ok ? "Connected. " : "Failed: " + String(t.error || "no response").replace(/[.\s]+$/, "") + ". ",
         t.state ? Object.entries(t.state).filter(([k, v]) => v != null && k !== "assumed").map(([k, v]) => `${k}: ${v}`).join(" · ") : ""));
     }
 
@@ -692,8 +692,9 @@
       while (r.needs_code) {
         const code = prompt(r.message);
         if (code == null) { editor.test = null; return renderEditor(); }
-        try { r = await api(base + "/finish", "POST", { code }); }
-        catch (e) { toast(e.message, true); r = await api(base + "/start", "POST"); }
+        // One attempt per tap: restarting on our own after a failure counts against the
+        // device's limit (the Apple TV answers with a growing BackOff).
+        r = await api(base + "/finish", "POST", { code });
       }
       editor.test = { ok: true, msg: r.message || "Paired." };
     } catch (e) { editor.test = { ok: false, error: e.message }; }
