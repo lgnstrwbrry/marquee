@@ -20,6 +20,7 @@ import yaml
 
 from .config import AppConfig, ConfigError, substitute_env
 from .config_store import ConfigStore, VersionConflict
+from .controls import effective_controls
 from .icons import DEFAULT_DEVICE_ICONS, ICON_SET, IconError, IconStore
 from .devices import DeviceManager
 from .config import DeviceConfig
@@ -123,7 +124,9 @@ class Controller:
         return [
             {
                 "id": a.id, "name": a.name, "icon": a.icon, "description": a.description,
-                "devices": a.devices(), "controls": a.controls.model_dump(),
+                "devices": a.devices(),
+                "controls": effective_controls(a, self.devices.drivers if self.devices else {}).model_dump(),
+                "controls_set": a.controls.model_dump(exclude_none=True),
                 "buttons": [b.model_dump() for b in a.buttons],
             }
             for a in self.config.activities
@@ -294,7 +297,7 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
         act = engine._activity_or_none(engine.current)  # type: ignore[union-attr]
         if act is None:
             raise HTTPException(409, "no activity is running")
-        c = act.controls
+        c = effective_controls(act, ctl.devices.drivers)  # type: ignore[union-attr]
         if action in VOLUME_ACTIONS:
             target = c.volume
         elif action in NAV_ACTIONS:

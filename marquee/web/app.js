@@ -277,6 +277,9 @@
     // wrong; these always send, even if Marquee thinks the device is already in that state.
     const powerButtons = ["power_on", "power_off"].filter((c) => d.commands.includes(c)).map((c) =>
       h("button", { class: "pwr-cmd", onclick: () => send(c, { force: true }) }, c === "power_on" ? "Power on" : "Power off"));
+    // Straight to this device's remote, with or without an activity running.
+    if (["navigation", "transport", "touchpad", "volume"].some((c) => (d.capabilities || []).includes(c)))
+      powerButtons.unshift(h("button", { class: "pwr-cmd", onclick: () => window.Marquee.remote && window.Marquee.remote.open(d.id) }, "Remote"));
 
     let inputSel = null;
     if (d.inputs && d.inputs.length) {

@@ -138,6 +138,10 @@ On your phone, open `http://<pi-ip>:8080` and use **Add to Home Screen**.
 
 The Remote tab follows the iOS Remote app: a **touchpad** (true swipe gestures on Apple TV, arrow keys elsewhere; tap = select, press-and-hold = long select), **Menu/Back** and **TV/Home** (hold for Control Center on Apple TV), **Now Playing** with artwork, progress and scrubbing, ±10 s skips, a **keyboard** that mirrors text to the Apple TV as you type (and pops up automatically when the Apple TV asks for text), and an **app launcher**. Pairing for Apple TV, LG, Samsung, Android TV and Fire TV happens in **Settings › device › Pair**, and IR codes can be **learned** in the app.
 
+**Which devices it drives.** For a running activity, the remote uses the activity's **Remote** devices (Settings › activity › Volume / Play-pause / Navigation). Any you leave empty are worked out from the devices the activity turns on: the best source (Apple TV, Zidoo, disc player) for the touchpad, playback and Now Playing, and the receiver (or else the TV) for volume.
+
+**Device remote.** A row of chips at the top of the Remote tab lets you control any single device directly, with or without an activity running. The **Remote** button in each device's Controls on the Devices tab opens the same screen.
+
 ## Device setup helpers
 
 ```bash

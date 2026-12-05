@@ -12,6 +12,7 @@
   let shape = "";            // structural signature; re-render only when it changes
   let artworkKey = null, artworkUrl = null, scrubbing = false;
   let kbTimer = null;
+  let target = null;         // device id when controlling one device directly (no activity needed)
 
   function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
   function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
@@ -31,27 +32,52 @@
     return api(`/api/devices/${encodeURIComponent(dev.id)}/commands/${encodeURIComponent(command)}`, "POST", args || undefined)
       .catch((e) => toast(e.message, true));
   }
-  const remote = (action, args) => api(`/api/remote/${action}`, "POST", args).catch((e) => toast(e.message, true));
+
+  const CONTROLLABLE = ["navigation", "transport", "touchpad", "volume"];
+  const activityLive = () => !!actNow() && ["active", "starting", "error"].includes(S.engine.status);
+
+  // Devices you can drive straight from the Remote tab, in config order.
+  const controllable = () => Object.values(S.devices).filter((d) => CONTROLLABLE.some((c) => has(d, c)));
 
   function devices() {
-    const a = actNow(), c = (a && a.controls) || {};
-    return {
-      act: a,
-      nav: S.devices[c.navigation || c.transport],
-      tr: S.devices[c.transport || c.navigation],
-      vol: S.devices[c.volume],
-    };
+    const a = activityLive() ? actNow() : null;
+    // controls come from the server already filled in (explicit settings, else worked out)
+    const c = (a && a.controls) || {};
+    const avol = S.devices[c.volume];
+    const d = target && S.devices[target];
+    if (d) {
+      const drives = ["navigation", "transport", "touchpad"].some((k) => has(d, k));
+      const receiver = controllable().find((x) => has(x, "volume") && has(x, "input") && !has(x, "navigation"));
+      return { act: a, dev: d, nav: drives ? d : null, tr: drives ? d : null,
+               vol: has(d, "volume") ? d : (avol || receiver || null) };
+    }
+    return { act: a, dev: null, nav: S.devices[c.navigation], tr: S.devices[c.transport], vol: avol };
   }
 
   function live() {
-    return actNow() && ["active", "starting", "error"].includes(S.engine.status);
+    if (target && !S.devices[target]) target = null;  // device removed
+    return activityLive() || !!target;
+  }
+
+  // "Activity" + one chip per controllable device: the other way to reach a remote.
+  function picker() {
+    const devs = controllable();
+    if (!devs.length) return null;
+    const a = activityLive() ? actNow() : null;
+    const chip = (id, label, ico) => h("button", {
+      class: "rchip" + ((target || null) === id ? " on" : ""),
+      onclick: () => { target = id; vibrate(); render(); },
+    }, ico, label);
+    return h("div", { class: "rpicker", role: "tablist", "aria-label": "What to control" },
+      a ? chip(null, a.name, M.iconEl(a.icon)) : null,
+      ...devs.map((d) => chip(d.id, d.name, M.iconEl(d.icon))));
   }
 
   // --------------------------------------------------------------- render
   function signature() {
     const { act, nav, tr, vol } = devices();
     const st = (tr && tr.state) || {};
-    return JSON.stringify([act && act.id, nav && nav.id, tr && tr.id, vol && vol.id, mode,
+    return JSON.stringify([target, activityLive(), act && act.id, nav && nav.id, tr && tr.id, vol && vol.id, mode,
       !!st.media_title, !!(nav && nav.state && nav.state.keyboard_focused)]);
   }
 
@@ -71,18 +97,33 @@
   }
 
   function draw() {
-    const show = live();
-    $("#remoteEmpty").classList.toggle("hidden", !!show);
-    $("#remote").classList.toggle("hidden", !show);
-    if (!show) { shape = ""; return; }
+    $("#remoteEmpty").classList.add("hidden");  // the picker below replaces the old empty state
+    $("#remote").classList.remove("hidden");
+    if (!live()) {
+      shape = "";
+      put($("#remote"), picker() || null,
+        h("div", { class: "empty" }, controllable().length
+          ? "Start an activity, or pick a device above to control it directly."
+          : "Start an activity to use the remote."));
+      return;
+    }
     shape = signature();
-    const { act, nav, tr, vol } = devices();
+    const { act, dev, nav, tr, vol } = devices();
     const touchCapable = nav && (has(nav, "touchpad") || ["up", "down", "left", "right"].every((c) => can(nav, c)));
+    const head = dev
+      ? h("div", { class: "remote-head" },
+          h("div", {}, h("div", { class: "eyebrow" }, "Controlling"), h("div", { class: "remote-title" }, dev.name)),
+          can(dev, "power_toggle") || can(dev, "power_on")
+            ? h("button", { class: "ghost", onclick: () => send(dev, (dev.state || {}).power === "on" ? "power_off" : "power_on", { force: true }) },
+                (dev.state || {}).power === "on" ? "Turn off" : "Turn on")
+            : null)
+      : h("div", { class: "remote-head" },
+          h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
+          h("button", { class: "ghost danger", onclick: () => M.offButton() }, "Stop"));
 
     put($("#remote"),
-      h("div", { class: "remote-head" },
-        h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
-        h("button", { class: "ghost danger", onclick: () => M.offButton() }, "Stop")),
+      picker(),
+      head,
       nowPlaying(tr),
       keyboardBanner(nav),
       nav ? h("div", { class: "seg small-seg" },
@@ -92,8 +133,11 @@
       nav ? (mode === "touchpad" && touchCapable ? touchpad(nav) : dpad(nav)) : null,
       nav || tr ? buttonRow(nav, tr) : null,
       vol ? volume(vol) : null,
-      quickButtons(act),
+      !nav && !tr && !vol ? h("div", { class: "empty" }, "Nothing to control here yet: set the activity's Remote devices in Settings, or pick a device above.") : null,
+      act && !dev ? quickButtons(act) : null,
     );
+    const on = $(".rchip.on");
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     update();
   }
 
@@ -272,7 +316,7 @@
       let t1, t2;
       return h("button", {
         class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down",
-        onpointerdown: (e) => { e.preventDefault(); vibrate(); remote(action); t1 = setTimeout(() => (t2 = setInterval(() => remote(action), 180)), 450); },
+        onpointerdown: (e) => { e.preventDefault(); vibrate(); send(vol, action); t1 = setTimeout(() => (t2 = setInterval(() => send(vol, action), 180)), 450); },
         onpointerup: () => { clearTimeout(t1); clearInterval(t2); },
         onpointerleave: () => { clearTimeout(t1); clearInterval(t2); },
         onpointercancel: () => { clearTimeout(t1); clearInterval(t2); },
@@ -281,7 +325,7 @@
     return h("div", { class: "vol" }, rep("volume_down"),
       h("div", { class: "vol-read" },
         h("div", { class: "vol-num", id: "volNum" }, "--"),
-        h("button", { class: "mute", id: "muteBtn", onclick: () => remote("mute_toggle") }, "Mute")),
+        h("button", { class: "mute", id: "muteBtn", onclick: () => send(vol, can(vol, "mute_toggle") ? "mute_toggle" : "mute") }, "Mute")),
       rep("volume_up"));
   }
 
@@ -352,5 +396,8 @@
     draw();
   }
 
-  M.remote = { render, update };
+  // Open the remote for one device (from the Devices tab).
+  function open(id) { target = id; render(); M.showView("remote"); }
+
+  M.remote = { render, update, open };
 })();
