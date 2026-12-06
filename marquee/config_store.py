@@ -352,7 +352,7 @@ class ConfigStore:
             raise ConfigError(f"an activity with id '{new_id}' already exists")
         if original_id and new_id != original_id and any(a.get("id") == new_id for a in acts):
             raise ConfigError(f"an activity with id '{new_id}' already exists")
-        ordered = {k: act[k] for k in ("id", "name", "icon", "description") if k in act}
+        ordered = {k: act[k] for k in ("id", "name", "icon", "room", "description") if k in act}
         ordered.update({k: v for k, v in act.items() if k not in ordered})
         styled = _style_activity(ordered)
         if idx is None:

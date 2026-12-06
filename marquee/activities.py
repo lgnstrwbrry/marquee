@@ -1,4 +1,10 @@
-"""Activity engine: runs start/stop sequences, handles switching and cancellation."""
+"""Activity engine: runs start/stop sequences, handles switching and cancellation.
+
+Every room runs its own activity, independently: starting a movie in the theater doesn't stop
+the living room. ``RoomEngine`` runs one room; ``ActivityEngine`` holds one per room and keeps
+a room from powering off a device that another room's running activity is using (a shared
+receiver, say). Setups without rooms have a single house-wide room "" and behave as before.
+"""
 
 from __future__ import annotations
 
@@ -21,11 +27,16 @@ class ActivityError(Exception):
     pass
 
 
-class ActivityEngine:
-    def __init__(self, config: AppConfig, devices: DeviceManager, bus: EventBus, data_dir: str | Path) -> None:
-        self.config = config
-        self.devices = devices
-        self.bus = bus
+ALL = "*"   # pseudo-room for "turn the whole house off"
+
+
+class RoomEngine:
+    def __init__(self, room: str, owner: "ActivityEngine") -> None:
+        self.room = room
+        self.owner = owner
+        self.config = owner.config
+        self.devices = owner.devices
+        self.bus = owner.bus
         self.current: str | None = None
         self.status = "idle"  # idle | starting | active | stopping | error
         self.error: str | None = None
@@ -35,32 +46,15 @@ class ActivityEngine:
         self.run_id = 0
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
-        self._state_file = Path(data_dir) / "state.json"
-
-    # -- persistence -----------------------------------------------------------
-
-    def load_state(self) -> None:
-        try:
-            data = json.loads(self._state_file.read_text())
-        except (OSError, ValueError):
-            return
-        cur = data.get("current")
-        if cur and any(a.id == cur for a in self.config.activities):
-            self.current, self.status = cur, "active"
 
     def _save_state(self) -> None:
-        try:
-            self._state_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._state_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"current": self.current, "saved": time.time()}))
-            tmp.replace(self._state_file)
-        except OSError as e:
-            log.warning("could not save state: %s", e)
+        self.owner.save_state()
 
     # -- public API ------------------------------------------------------------
 
     def snapshot(self) -> dict[str, Any]:
         return {
+            "room": self.room,
             "current": self.current,
             "status": self.status,
             "phase": self.phase,
@@ -74,11 +68,7 @@ class ActivityEngine:
     def busy(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    async def start(self, activity_id: str) -> asyncio.Task:
-        try:
-            act = self.config.activity(activity_id)
-        except KeyError:
-            raise ActivityError(f"unknown activity '{activity_id}'") from None
+    async def start(self, act: Activity) -> asyncio.Task:
         async with self._lock:
             await self._cancel_running()
             prev = self._activity_or_none(self.current)
@@ -95,10 +85,10 @@ class ActivityEngine:
             self._task = asyncio.create_task(self._run_stop(act), name=f"stop:{act.id}")
             return self._task
 
-    async def all_off(self) -> asyncio.Task:
+    async def all_off(self, device_ids: list[str]) -> asyncio.Task:
         async with self._lock:
             await self._cancel_running()
-            self._task = asyncio.create_task(self._run_all_off(), name="all-off")
+            self._task = asyncio.create_task(self._run_all_off(device_ids), name=f"all-off:{self.room or 'house'}")
             return self._task
 
     async def cancel(self) -> None:
@@ -130,6 +120,7 @@ class ActivityEngine:
         self.status, self.current, self.error = status, current, error
         if phase is not None or status in ("idle", "active"):
             self.phase = phase
+        self.owner.last_room = self.room
         self.bus.publish("activity_status", **self.snapshot())
 
     def _name(self, device_id: str) -> str:
@@ -163,7 +154,7 @@ class ActivityEngine:
             entry = {"index": index, "label": label}
             self.steps.append(entry)
         entry.update(status=status, **extra)
-        self.bus.publish("step", activity=act_id, phase=self.phase, run=self.run_id, **entry)
+        self.bus.publish("step", activity=act_id, room=self.room, phase=self.phase, run=self.run_id, **entry)
 
     async def _wait_for(self, step: Step) -> None:
         w = step.wait_for
@@ -196,6 +187,12 @@ class ActivityEngine:
                 value = None
             if not step.when.matches(value):
                 self._emit(act_id, index, label, "skipped", reason="condition not met")
+                return
+
+        if step.kind == "command" and step.command == "power_off":
+            user = self.owner.used_elsewhere(step.device, self.room)  # type: ignore[arg-type]
+            if user:
+                self._emit(act_id, index, label, "skipped", reason=f"in use by {user}")
                 return
 
         self._emit(act_id, index, label, "running")
@@ -254,6 +251,11 @@ class ActivityEngine:
         self._begin("start", act.id)
         self._set_status("starting", act.id, phase="start")
         self.bus.log(f"Starting activity: {act.name}", activity=act.id)
+        for d in act.devices():
+            user = self.owner.used_elsewhere(d, self.room)
+            if user:
+                self.bus.log(f"{self._name(d)} is also in use by {user}; {act.name} will take it over",
+                             "warning", activity=act.id)
         try:
             offset = 0
             if prev is not None and prev.id != act.id:
@@ -292,17 +294,161 @@ class ActivityEngine:
         self._save_state()
         self.bus.log(f"Activity stopped: {act.name}", activity=act.id)
 
-    async def _run_all_off(self) -> None:
+    async def _run_all_off(self, device_ids: list[str]) -> None:
+        where = "everything" if self.room in ("", ALL) else self.room
         self._begin("all_off", None)
         self._set_status("stopping", self.current, phase="all_off")
-        self.bus.log("Turning everything off")
-        ids = [d for d, drv in self.devices.drivers.items() if "power" in drv.capabilities]
+        self.bus.log(f"Turning off {where}")
+        ids = [d for d in device_ids if "power" in getattr(self.devices.drivers.get(d), "capabilities", ())]
         offs = self._power_off_steps(ids)
         try:
             if offs:
-                await self._exec(Step(parallel=offs, label="Power off all devices", continue_on_error=True), "1", None)
+                await self._exec(Step(parallel=offs, label=f"Power off {where}", continue_on_error=True), "1", None)
         except asyncio.CancelledError:
             raise
         self._set_status("idle", None)
         self._save_state()
-        self.bus.log("All devices off")
+        self.bus.log(f"{where[0].upper() + where[1:]} off")
+
+
+class ActivityEngine:
+    """One RoomEngine per room. Room-less calls (old API clients, tests) act on the room
+    that changed last, or on every room where that's what "everything" means."""
+
+    def __init__(self, config: AppConfig, devices: DeviceManager, bus: EventBus, data_dir: str | Path) -> None:
+        self.config = config
+        self.devices = devices
+        self.bus = bus
+        self.rooms: dict[str, RoomEngine] = {}
+        self.last_room = ""
+        self._state_file = Path(data_dir) / "state.json"
+
+    def room(self, name: str | None) -> RoomEngine:
+        key = (name or "").strip()
+        if key not in self.rooms:
+            self.rooms[key] = RoomEngine(key, self)
+        return self.rooms[key]
+
+    def room_of(self, act: Activity) -> str:
+        return self.config.activity_room(act)
+
+    # -- who's using what ------------------------------------------------------
+
+    def used_elsewhere(self, device_id: str, room: str) -> str | None:
+        """Name of a running activity in another room that uses this device, if any."""
+        if room == ALL:
+            return None
+        for r, eng in self.rooms.items():
+            if r in (room, ALL) or eng.current is None or eng.status not in ("active", "starting"):
+                continue
+            act = eng._activity_or_none(eng.current)
+            if act is not None and device_id in act.devices():
+                return f"{act.name}" + (f" ({r})" if r else "")
+        return None
+
+    def running(self) -> dict[str, str]:
+        """room -> running (or failed) activity id."""
+        return {r: e.current for r, e in self.rooms.items() if e.current and r != ALL}
+
+    # -- persistence -----------------------------------------------------------
+
+    def load_state(self) -> None:
+        try:
+            data = json.loads(self._state_file.read_text())
+        except (OSError, ValueError):
+            return
+        current = dict(data.get("rooms") or {})
+        if not current and data.get("current"):            # state.json from before rooms
+            current = {"": data["current"]}
+        self.restore(current.values())
+
+    def restore(self, activity_ids) -> None:
+        """Mark activities as running (after a restart or config reload), each in its room."""
+        for aid in activity_ids:
+            try:
+                act = self.config.activity(aid)
+            except KeyError:
+                continue
+            eng = self.room(self.room_of(act))
+            eng.current, eng.status = act.id, "active"
+
+    def save_state(self) -> None:
+        try:
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"rooms": self.running(), "saved": time.time()}))
+            tmp.replace(self._state_file)
+        except OSError as e:
+            log.warning("could not save state: %s", e)
+
+    # -- public API ------------------------------------------------------------
+
+    def snapshot(self, room: str | None = None) -> dict[str, Any]:
+        """One room's status (default: the room that changed last), plus every room's."""
+        key = self.last_room if room is None else room.strip()
+        snap = self.room(key).snapshot()
+        snap["rooms"] = {r: e.snapshot() for r, e in self.rooms.items() if r != ALL}
+        return snap
+
+    @property
+    def current(self) -> str | None:
+        return self.room(self.last_room).current
+
+    @property
+    def status(self) -> str:
+        return self.room(self.last_room).status
+
+    @property
+    def error(self) -> str | None:
+        return self.room(self.last_room).error
+
+    @property
+    def steps(self) -> list[dict[str, Any]]:
+        return self.room(self.last_room).steps
+
+    @property
+    def busy(self) -> bool:
+        return any(e.busy for e in self.rooms.values())
+
+    async def start(self, activity_id: str) -> asyncio.Task:
+        try:
+            act = self.config.activity(activity_id)
+        except KeyError:
+            raise ActivityError(f"unknown activity '{activity_id}'") from None
+        eng = self.room(self.room_of(act))
+        self.last_room = eng.room
+        return await eng.start(act)
+
+    async def stop(self, room: str | None = None) -> asyncio.Task | None:
+        if room is not None:
+            self.last_room = room.strip()
+            return await self.room(room).stop()
+        task = None                                         # no room: stop every room
+        for eng in list(self.rooms.values()):
+            if eng.current and eng.room != ALL:
+                task = await eng.stop()
+        return task
+
+    async def cancel(self, room: str | None = None) -> None:
+        targets = [self.room(room)] if room is not None else list(self.rooms.values())
+        for eng in targets:
+            await eng.cancel()
+
+    async def all_off(self, room: str | None = None) -> asyncio.Task:
+        """Turn off one room (its devices and whatever its activity uses), or the whole house."""
+        if room is None or room.strip() == ALL or (room.strip() == "" and not self.config.rooms()):
+            for eng in list(self.rooms.values()):
+                await eng.cancel()
+                if eng.room != ALL and (eng.current or eng.status != "idle"):
+                    eng._set_status("idle", None)
+            eng = self.room(ALL)
+            self.last_room = ALL
+            return await eng.all_off(list(self.devices.drivers))
+        key = room.strip()
+        eng = self.room(key)
+        ids = [d.id for d in self.config.devices if (d.room or "").strip() == key]
+        act = eng._activity_or_none(eng.current)
+        if act is not None:
+            ids += [d for d in act.devices() if d not in ids]
+        self.last_room = key
+        return await eng.all_off(ids)

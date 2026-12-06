@@ -102,7 +102,17 @@ activities:
       - {label: Lights up, device: lights, command: scene, args: {scene: intermission}}
 ```
 
-- **Switching** works like a Harmony remote. Devices the new activity doesn't use are turned off; shared devices stay on, and their `power_on` is skipped.
+- **Switching** works like a Harmony remote, within a room. Devices the new activity doesn't use are turned off; shared devices stay on, and their `power_on` is skipped.
+- **Rooms:** every room runs its own activity, so starting a movie in the theater doesn't stop the
+  living room. Give devices a **Room** in Settings. An activity's room comes from its devices, or
+  set it on the activity; one whose devices span rooms (whole-house music, say) runs on its own. A
+  room never switches off a device another room's running activity is using (a shared amp or
+  receiver); the step shows as skipped with the reason. Each phone or tablet picks its room the first
+  time (tap the room name at the top to change it, or choose **All rooms**) and then shows only that
+  room's activities, devices and remote. To pin a home-screen icon to a room, open
+  `http://<marquee>/?room=Theater` and add that to the home screen. The API takes `?room=` on
+  `/api/activity/stop`, `/api/activity/cancel`, `/api/all-off` and `/api/remote/...`; without it,
+  stop and all-off act on every room.
 - **Steps** support `retries`, `retry_delay`, `continue_on_error`, `label`, and `when: {device, key, equals}`.
 - Starting a new activity **cancels** one that's still running. The current activity survives restarts.
 

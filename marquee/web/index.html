@@ -21,6 +21,9 @@
       <span class="bulbs" aria-hidden="true"><i></i><i></i><i></i></span>
       <h1 id="title">Marquee</h1>
     </div>
+    <button class="room-pill hidden" id="roomBtn" type="button" aria-haspopup="dialog">
+      <span id="roomName">Room</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <div class="now" id="now">
       <span class="dot" id="conn" title="Disconnected"></span>
       <span id="nowText">Connecting…</span>
@@ -89,6 +92,14 @@
       <input type="password" id="tokenInput" autocomplete="current-password" placeholder="Paste token" required>
       <button type="submit" class="primary">Save</button>
     </form>
+  </div>
+
+  <div class="modal hidden" id="roomModal" role="dialog" aria-labelledby="roomModalTitle">
+    <div class="modal-card">
+      <h2 id="roomModalTitle">Which room is this?</h2>
+      <p>This device remembers it, and shows that room's activities, devices and remote. Change it any time from the top of the screen.</p>
+      <div class="room-list" id="roomList"></div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>

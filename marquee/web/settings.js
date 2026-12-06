@@ -615,7 +615,8 @@
         field("ID", idInput, "Used in activities. Renaming updates activities automatically."),
         field("Type", select(Object.keys(schema.drivers).filter((t) => !ALIASES.has(t)).map((t) => [t, t]), d.type, (v) => { d.type = v; mark(); renderEditor(); }),
           drv.description),
-        field("Room", input(d.room, (v) => { d.room = v; mark(); })),
+        field("Room", h("span", {}, input(d.room, (v) => { d.room = v; mark(); }, { list: "roomnames", placeholder: "e.g. Theater" }), roomList("roomnames")),
+          "Each room runs its own activity. Leave empty for a device shared by several rooms."),
         field("Icon", iconField(d.icon, (v) => { if (v) d.icon = v; else delete d.icon; mark(); }, { defaultIcon: devDefaultIcon(d.type) })),
         field("Enabled", toggle(d.enabled !== false, (v) => { if (v) delete d.enabled; else d.enabled = false; mark(); }))),
       drv.options.length ? h("div", { class: "card-form" }, h("div", { class: "flabel big" }, "Connection & options"), ...drv.options.map((f) => optionField(d, f))) : null,
@@ -717,6 +718,18 @@
     renderEditor();
   }
 
+  // Room names already in use, for suggestions in the Room fields.
+  const roomNames = () => [...new Set([...(cfg.devices || []).map((d) => d.room), ...(cfg.activities || []).map((a) => a.room)]
+    .filter((r) => r && String(r).trim()).map((r) => String(r).trim()))];
+  const roomList = (id) => datalist(id, roomNames().map((r) => [r, r]));
+  /** The room an activity would get from its devices (mirrors AppConfig.activity_room). */
+  function inferredRoom(a) {
+    const ids = new Set();
+    const walk = (steps) => (steps || []).forEach((st) => { if (st.device) ids.add(st.device); walk(st.parallel); });
+    walk(a.start); (a.uses || []).forEach((d) => ids.add(d));
+    const rooms = new Set([...ids].map((id) => ((cfg.devices || []).find((d) => d.id === id) || {}).room).filter((r) => r && r.trim()).map((r) => r.trim()));
+    return rooms.size === 1 ? [...rooms][0] : "";
+  }
   const deviceOptions = (blank = "—") => [["", blank], ...(cfg.devices || []).map((d) => [d.id, d.name || d.id])];
 
   function stepKind(s) {
@@ -851,6 +864,10 @@
         field("Name", input(a.name, (v) => { a.name = v; mark(); if (editor.autoId) { a.id = slug(v); idInput.value = a.id; } }, { placeholder: "e.g. Movie Night" })),
         field("ID", idInput),
         field("Description", input(a.description, (v) => { a.description = v || undefined; mark(); })),
+        field("Room", h("span", {}, input(a.room, (v) => { a.room = v.trim() || undefined; mark(); },
+            { list: "actrooms", placeholder: inferredRoom(a) ? `Automatic: ${inferredRoom(a)}` : "Automatic (whole house)" }),
+            roomList("actrooms")),
+          "Starting an activity only switches off other activities in the same room. Leave empty to use the room its devices are in."),
         field("Icon", icons)),
       h("div", { class: "card-form" },
         h("div", { class: "flabel big" }, "Start sequence"),

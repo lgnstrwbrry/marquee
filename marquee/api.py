@@ -112,18 +112,19 @@ class Controller:
             raise ConfigError("no config file to reload")
         async with self._reload_lock:
             new = self.store.load()  # validate before tearing anything down
-            current = self.engine.current if self.engine else None
+            running = list(self.engine.running().values()) if self.engine else []
             await self.stop()
             self.config = new
             await self.start()
-            if current and self.engine and any(a.id == current for a in new.activities):
-                self.engine.current, self.engine.status = current, "active"
+            if self.engine:
+                self.engine.restore(running)      # each lands in its (possibly changed) room
             self.bus.publish("reload")
 
     def activities(self) -> list[dict[str, Any]]:
         return [
             {
                 "id": a.id, "name": a.name, "icon": a.icon, "description": a.description,
+                "room": self.config.activity_room(a), "room_set": a.room or None,
                 "devices": a.devices(),
                 "controls": effective_controls(a, self.devices.drivers if self.devices else {}).model_dump(),
                 "controls_set": a.controls.model_dump(exclude_none=True),
@@ -136,6 +137,7 @@ class Controller:
         assert self.engine and self.devices
         return {
             "title": self.config.server.title,
+            "rooms": self.config.rooms(),
             "activity": self.engine.snapshot(),
             "activities": self.activities(),
             "devices": self.devices.snapshot(),
@@ -203,10 +205,10 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
         detail = f"{type(e).__name__}: {e}".strip().rstrip(":")
         return JSONResponse({"detail": "Unexpected error: " + detail[:300]}, status_code=500)
 
-    async def maybe_wait(task: asyncio.Task | None, wait: bool) -> dict[str, Any]:
+    async def maybe_wait(task: asyncio.Task | None, wait: bool, room: str | None = None) -> dict[str, Any]:
         if wait and task is not None:
             await task
-        return ctl.engine.snapshot()  # type: ignore[union-attr]
+        return ctl.engine.snapshot(room)  # type: ignore[union-attr]
 
     # -- open endpoints ----------------------------------------------------------
 
@@ -232,20 +234,29 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
 
     @app.post("/api/activities/{activity_id}/start", dependencies=auth)
     async def start_activity(activity_id: str, wait: bool = Query(False)):
-        return await maybe_wait(await ctl.engine.start(activity_id), wait)  # type: ignore[union-attr]
+        task = await ctl.engine.start(activity_id)  # type: ignore[union-attr]
+        return await maybe_wait(task, wait, ctl.engine.last_room)  # type: ignore[union-attr]
+
+    # ``room`` scopes stop / cancel / all-off / the remote to one room. Without it they act on
+    # every room (stop, cancel, all-off) or the room that changed last (remote), as before rooms.
+
+    @app.get("/api/activity", dependencies=auth)
+    async def activity_status(room: str | None = Query(None)):
+        return ctl.engine.snapshot(room)  # type: ignore[union-attr]
 
     @app.post("/api/activity/stop", dependencies=auth)
-    async def stop_activity(wait: bool = Query(False)):
-        return await maybe_wait(await ctl.engine.stop(), wait)  # type: ignore[union-attr]
+    async def stop_activity(wait: bool = Query(False), room: str | None = Query(None)):
+        return await maybe_wait(await ctl.engine.stop(room), wait, room)  # type: ignore[union-attr]
 
     @app.post("/api/activity/cancel", dependencies=auth)
-    async def cancel_activity():
-        await ctl.engine.cancel()  # type: ignore[union-attr]
-        return ctl.engine.snapshot()  # type: ignore[union-attr]
+    async def cancel_activity(room: str | None = Query(None)):
+        await ctl.engine.cancel(room)  # type: ignore[union-attr]
+        return ctl.engine.snapshot(room)  # type: ignore[union-attr]
 
     @app.post("/api/all-off", dependencies=auth)
-    async def all_off(wait: bool = Query(False)):
-        return await maybe_wait(await ctl.engine.all_off(), wait)  # type: ignore[union-attr]
+    async def all_off(wait: bool = Query(False), room: str | None = Query(None)):
+        task = await ctl.engine.all_off(room)  # type: ignore[union-attr]
+        return await maybe_wait(task, wait, ctl.engine.last_room)  # type: ignore[union-attr]
 
     # -- devices -------------------------------------------------------------
 
@@ -292,11 +303,13 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
     # -- remote: routes buttons to the current activity's devices -------------
 
     @app.post("/api/remote/{action}", dependencies=auth)
-    async def remote(action: str, args: dict[str, Any] | None = Body(default=None)):
+    async def remote(action: str, args: dict[str, Any] | None = Body(default=None),
+                     room: str | None = Query(None)):
         engine = ctl.engine
-        act = engine._activity_or_none(engine.current)  # type: ignore[union-attr]
+        eng = engine.room(engine.last_room if room is None else room)  # type: ignore[union-attr]
+        act = eng._activity_or_none(eng.current)
         if act is None:
-            raise HTTPException(409, "no activity is running")
+            raise HTTPException(409, "no activity is running" + (f" in {room}" if room else ""))
         c = effective_controls(act, ctl.devices.drivers)  # type: ignore[union-attr]
         if action in VOLUME_ACTIONS:
             target = c.volume
@@ -382,7 +395,7 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
 
     @app.delete("/api/config/activities/{activity_id}", dependencies=auth)
     async def delete_activity(activity_id: str, version: str | None = Query(None)):
-        if ctl.engine and ctl.engine.current == activity_id:
+        if ctl.engine and activity_id in ctl.engine.running().values():
             raise HTTPException(409, "stop this activity before deleting it")
         return await applied(store().delete_activity(activity_id, version))
 

@@ -180,6 +180,8 @@ class Activity(BaseModel):
     name: str
     icon: str = "play"
     description: str | None = None
+    #: Room this activity runs in. Empty: the room its devices are in (see AppConfig.activity_room).
+    room: str | None = None
     start: list[Step]
     stop: list[Step] | None = None
     uses: list[str] = Field(default_factory=list)
@@ -263,6 +265,35 @@ class AppConfig(BaseModel):
             if a.id == activity_id:
                 return a
         raise KeyError(activity_id)
+
+    # -- rooms -------------------------------------------------------------------
+    # Each room runs one activity at a time, independently of the others. An activity's
+    # room is set explicitly, or taken from its devices when they're all in one room.
+    # "" is the house-wide room: used when nothing has a room (so a setup without rooms
+    # behaves as before) and for activities that span rooms.
+
+    def rooms(self) -> list[str]:
+        """Named rooms, in the order they first appear (devices, then activities)."""
+        seen: dict[str, None] = {}
+        for d in self.devices:
+            if d.room and d.room.strip():
+                seen.setdefault(d.room.strip(), None)
+        for a in self.activities:
+            if a.room and a.room.strip():
+                seen.setdefault(a.room.strip(), None)
+        return list(seen)
+
+    def device_room(self, device_id: str) -> str:
+        try:
+            return (self.device(device_id).room or "").strip()
+        except KeyError:
+            return ""
+
+    def activity_room(self, act: Activity) -> str:
+        if act.room and act.room.strip():
+            return act.room.strip()
+        rooms = {self.device_room(d) for d in act.devices()} - {""}
+        return rooms.pop() if len(rooms) == 1 else ""
 
 
 # ---------------------------------------------------------------------------

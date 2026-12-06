@@ -16,7 +16,19 @@
 
   function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
   function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
-  const actNow = () => S.activities.find((a) => a.id === S.engine.current);
+  // The running activity this remote drives: this room's, else a house-wide one. On "All
+  // rooms", the room last acted on comes first.
+  function liveEngine() {
+    const rooms = S.room === M.ALL
+      ? [S.sheetRoom, ...Object.keys(S.engines)].filter((r) => r !== M.ALL)
+      : [S.room, ""];
+    for (const r of rooms) {
+      const e = M.eng(r);
+      if (e.current && ["active", "starting", "error"].includes(e.status)) return e;
+    }
+    return null;
+  }
+  const actNow = () => { const e = liveEngine(); return e ? S.activities.find((a) => a.id === e.current) : null; };
   const has = (dev, cap) => !!dev && (dev.capabilities || []).includes(cap);
   const can = (dev, cmd) => !!dev && (dev.commands || []).includes(cmd);
   const fmt = (t) => {
@@ -34,10 +46,10 @@
   }
 
   const CONTROLLABLE = ["navigation", "transport", "touchpad", "volume"];
-  const activityLive = () => !!actNow() && ["active", "starting", "error"].includes(S.engine.status);
+  const activityLive = () => !!actNow();
 
   // Devices you can drive straight from the Remote tab, in config order.
-  const controllable = () => Object.values(S.devices).filter((d) => CONTROLLABLE.some((c) => has(d, c)));
+  const controllable = () => Object.values(S.devices).filter((d) => M.inRoom(d.room) && CONTROLLABLE.some((c) => has(d, c)));
 
   function devices() {
     const a = activityLive() ? actNow() : null;
@@ -119,7 +131,11 @@
             : null)
       : h("div", { class: "remote-head" },
           h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
-          h("button", { class: "ghost danger", onclick: () => M.offButton() }, "Stop"));
+          h("button", { class: "ghost danger", onclick: () => {
+            const e = liveEngine();      // stop that activity's room, even when showing all rooms
+            if (S.room === M.ALL && e) M.run(M.api("/api/activity/stop?room=" + encodeURIComponent(e.room || ""), "POST"));
+            else M.offButton();
+          } }, "Stop"));
 
     put($("#remote"),
       picker(),
@@ -399,5 +415,12 @@
   // Open the remote for one device (from the Devices tab).
   function open(id) { target = id; render(); M.showView("remote"); }
 
-  M.remote = { render, update, open };
+  // Another room picked: drop a device that isn't in it.
+  function roomChanged() {
+    if (target && !M.inRoom((S.devices[target] || {}).room)) target = null;
+    shape = "";
+    render();
+  }
+
+  M.remote = { render, update, open, roomChanged };
 })();
