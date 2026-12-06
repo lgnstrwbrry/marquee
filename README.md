@@ -147,7 +147,7 @@ The Remote tab follows the iOS Remote app: a **touchpad** (true swipe gestures o
 ```bash
 python -m marquee.tools pjlink-test 192.168.1.50 [password]   # check a projector
 python -m marquee.tools hue-pair 192.168.1.20                  # press the link button first
-python -m marquee.tools broadlink-learn 192.168.1.40           # learn an IR code (base64)
+python -m marquee.tools broadlink-learn 192.168.1.40           # learn an IR code (base64); turn off "Lock device" in the BroadLink app first
 python -m marquee.tools wol 00:11:22:33:44:55
 python -m marquee.tools webos-pair 192.168.1.30                # accept on the LG TV
 python -m marquee.tools jvc-test 192.168.1.50                  # JVC over LAN

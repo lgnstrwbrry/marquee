@@ -60,6 +60,7 @@ Marquee's `panasonic_bd` driver speaks the same HTTP protocol as the Home Assist
 
 ### Option A: IR (as configured)
 - Put a **Broadlink RM4 mini** (or RM4 pro) in line of sight of the projector, and give it an IP reservation.
+- In the **BroadLink app**, open the device, tap **… → Property** and turn off **Lock device**. A locked blaster only talks to the app, so learning and sending fail with an authentication error.
 - Codes are **generated from JVC's code table** (`jvc:73:05` = power on, `jvc:73:06` = standby, sent twice). Test each one from **Devices → JVC Projector → Controls**. If any code doesn't work, learn it from the JVC remote:
   `python -m marquee.tools broadlink-learn <broadlink-ip>`, then paste the base64 in place of `jvc:…`.
 - **IR limitation:** IR is one-way, so Marquee can't see warm-up or cool-down. If you turn the projector off and back on within about 60 seconds, the JVC ignores the power-on. The projector remembers its last input, so the activities don't change the projector's input.

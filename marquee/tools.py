@@ -37,8 +37,15 @@ def broadlink_learn(ip: str, timeout: int = 20) -> None:
         import broadlink
     except ImportError:
         sys.exit("pip install 'marquee[broadlink]' first")
+    from .drivers.ir import BROADLINK_LOCKED
+
     dev = broadlink.hello(ip)
-    dev.auth()
+    if getattr(dev, "is_locked", False):
+        sys.exit(BROADLINK_LOCKED)
+    try:
+        dev.auth()
+    except Exception as e:
+        sys.exit(f"Login refused ({e}). {BROADLINK_LOCKED}")
     dev.enter_learning()
     print(f"Point the remote at the Broadlink and press the button (waiting {timeout}s)...")
     deadline = time.time() + timeout

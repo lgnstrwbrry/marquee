@@ -304,6 +304,34 @@ def test_nec32_extended_address():
     assert _decode_code("nec32:482C807F") == to_broadlink(t)
 
 
+async def test_locked_broadlink_explains_how_to_unlock(monkeypatch):
+    import sys
+    import types
+
+    class Dev:
+        is_locked = True
+
+        def auth(self):
+            raise AssertionError("should not try to log in to a locked device")
+
+    fake = types.SimpleNamespace(hello=lambda host: Dev())
+    monkeypatch.setitem(sys.modules, "broadlink", fake)
+    d = BroadlinkIRDriver(DeviceConfig(id="amp", type="broadlink_ir", host="10.0.0.9", codes={"mute_toggle": "nec:04:08"}))
+    with pytest.raises(DriverError, match="Lock device"):
+        await d.learn_code(timeout=1)
+    assert d._dev is None
+
+    class Unlocked(Dev):
+        is_locked = False
+
+        def auth(self):
+            raise RuntimeError("[Errno -1] Authentication failed")
+
+    fake.hello = lambda host: Unlocked()
+    with pytest.raises(DriverError, match="refused the login.*Lock device"):
+        await d.learn_code(timeout=1)
+
+
 def test_bare_nec_value_is_rejected_with_a_hint():
     with pytest.raises(DriverError, match="nec32:482C807F"):
         _decode_code("482C807F")

@@ -174,6 +174,12 @@ def _decode_code(code: str) -> bytes:
         raise DriverError(f"can't read IR code {code!r} (expected base64, hex, nec:/nec32:/jvc:)") from e
 
 
+BROADLINK_LOCKED = (
+    "The Broadlink is locked, so it only accepts the BroadLink app. In the BroadLink app open the "
+    "device, tap ... (top right) > Property, and turn off Lock device. Then try again."
+)
+
+
 class BroadlinkIRDriver(IRDriver):
     type_name = "broadlink_ir"
     description = "IR/RF via a Broadlink RM blaster (pip install 'marquee[broadlink]')"
@@ -197,8 +203,16 @@ class BroadlinkIRDriver(IRDriver):
             import broadlink
         except ImportError as e:
             raise DriverError("Broadlink support needs: pip install 'marquee[broadlink]'") from e
-        dev = broadlink.hello(self.host)
-        dev.auth()
+        try:
+            dev = broadlink.hello(self.host)
+        except Exception as e:
+            raise DriverError(f"Broadlink {self.host} didn't answer: check the IP and that it's on the same network ({e})") from e
+        if getattr(dev, "is_locked", False):
+            raise DriverError(BROADLINK_LOCKED)
+        try:
+            dev.auth()
+        except Exception as e:
+            raise DriverError(f"Broadlink {self.host} refused the login ({e}). {BROADLINK_LOCKED}") from e
         return dev
 
     supports_learning = True
@@ -206,10 +220,17 @@ class BroadlinkIRDriver(IRDriver):
     async def learn_code(self, timeout: float = 20) -> str:
         """Put the Broadlink in learning mode and return the next IR code as base64."""
         async with self._lock:
-            if self._dev is None:
-                self._dev = await asyncio.to_thread(self._connect_sync)
-            dev = self._dev
-            await asyncio.to_thread(dev.enter_learning)
+            try:
+                if self._dev is None:
+                    self._dev = await asyncio.to_thread(self._connect_sync)
+                dev = self._dev
+                await asyncio.to_thread(dev.enter_learning)
+            except DriverError:
+                self._dev = None
+                raise
+            except Exception as e:      # stale session (blaster rebooted, locked meanwhile, ...)
+                self._dev = None
+                raise DriverError(f"Broadlink {self.host}: {e}") from e
             loop = asyncio.get_running_loop()
             deadline = loop.time() + min(float(timeout), 60)
             while loop.time() < deadline:
