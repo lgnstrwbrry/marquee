@@ -7,7 +7,7 @@ from marquee.config import DeviceConfig
 from marquee.drivers import DriverError, get_driver_class
 from marquee.drivers.integra import encode, read_message
 from marquee.drivers.ir import BroadlinkIRDriver, GlobalCacheIRDriver, _decode_code
-from marquee.drivers.ir_codes import jvc_timings, parse_generated, to_broadlink, to_sendir_params
+from marquee.drivers.ir_codes import jvc_timings, nec_timings, parse_generated, to_broadlink, to_sendir_params
 
 
 def make(type_: str, **opts):
@@ -285,6 +285,28 @@ def test_generated_codes_for_blasters():
     params = to_sendir_params(t).split(",")
     assert params[:3] == ["38000", "1", "1"] and len(params[3:]) % 2 == 0
     assert parse_generated("JgBQAAAB") is None
+
+
+def test_nec32_matches_standard_nec():
+    # LG's power code: logged as 0x20DF10EF, i.e. NEC address 0x04, command 0x08
+    assert parse_generated("nec32:20DF10EF") == nec_timings(0x04, 0x08)
+    assert parse_generated("20DF10EF:NEC:32") == nec_timings(0x04, 0x08)
+    assert parse_generated("nec32:0x20df10ef") == nec_timings(0x04, 0x08)
+
+
+def test_nec32_extended_address():
+    # SMSL amp power (code set A): extended NEC, address bytes 0x12 0x34, command 0x01
+    t = parse_generated("482C807F:NEC:32")
+    assert t[:2] == [9000, 4500] and len(t) == 2 + 64 + 2
+    bits = [1 if t[i] == 1687 else 0 for i in range(3, 3 + 64, 2)]
+    byte = [sum(b << k for k, b in enumerate(bits[n:n + 8])) for n in range(0, 32, 8)]   # LSB first on air
+    assert byte == [0x12, 0x34, 0x01, 0xFE]
+    assert _decode_code("nec32:482C807F") == to_broadlink(t)
+
+
+def test_bare_nec_value_is_rejected_with_a_hint():
+    with pytest.raises(DriverError, match="nec32:482C807F"):
+        _decode_code("482C807F")
 
 
 async def test_ir_code_sequences():

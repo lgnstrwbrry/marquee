@@ -70,6 +70,35 @@ Marquee's `panasonic_bd` driver speaks the same HTTP protocol as the Home Assist
 - Swap in the commented `type: jvc` block in `config.theater.yaml`. Add `wait_for: {device: projector, key: power, equals: "on", timeout: 120}` to the projector activities if you want them to finish only when the picture is up.
 - **RS-232** works too, with the same driver and `transport: serial` through an IP-to-serial bridge (19200 8N1, crossover cable).
 
+## 7. SMSL amplifier (IR through a Broadlink)
+
+SMSL remotes send **extended NEC** codes, which code tables list as 32-bit values such as
+`482C807F:NEC:32`. Paste them as they are, or as `nec32:482C807F`. The remote has three code
+sets (A, B and C), so two SMSL units in one room don't answer each other. Start with set A and
+switch to B or C if the amp doesn't respond.
+
+```yaml
+- id: amp
+  name: SMSL Amp
+  type: broadlink_ir
+  host: 192.168.1.40          # the RM4 mini; one blaster can drive several devices in view
+  codes:
+    power_toggle: "482C807F:NEC:32"   # rename to power_on if it only turns the amp on
+    volume_up:    "482C40BF:NEC:32"   # DIAL UP
+    volume_down:  "482C609F:NEC:32"   # DIAL DOWN
+    mute_toggle:  "482C906F:NEC:32"
+    input_next:   "482CE01F:NEC:32"   # INPUT
+    eq:           "482C10EF:NEC:32"
+    dial_left:    "482CC03F:NEC:32"
+    dial_right:   "482CA05F:NEC:32"
+    dial_press:   "482C20DF:NEC:32"   # DIAL MIDDLE
+```
+
+Set B is the same with `48AC` in place of `482C`, set C with `486C`. Test each code from
+**Devices → SMSL Amp → Controls**. Because the amp only has a power toggle, Marquee tracks
+whether it thinks the amp is on; if they disagree, use **Power on/off** with force, or the sync
+button.
+
 ## Activities in config.theater.yaml
 
 | Activity | Display | Receiver | Source |

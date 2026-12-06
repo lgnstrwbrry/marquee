@@ -42,7 +42,7 @@ marquee --config config.theater-demo.yaml   # your theater's activities, simulat
 | | `zidoo` | Zidoo Z9X, Z10, Z20, Z30… | HTTP 9529 + WoL |
 | | `kodi` | Kodi (CoreELEC, LibreELEC, OSMC) | JSON-RPC |
 | **Lighting** | `hue`, `govee` | Philips Hue, Govee | local APIs |
-| **IR** | `broadlink_ir`, `globalcache_ir` | Anything with a remote; **learn codes in the app** or use generated `jvc:`/`nec:` codes | IP → IR |
+| **IR** | `broadlink_ir`, `globalcache_ir` | Anything with a remote; **learn codes in the app**, use generated `jvc:`/`nec:` codes, or paste 32-bit NEC values from a code table (`nec32:482C807F` or `482C807F:NEC:32`) | IP → IR |
 | **Generic** | `generic_tcp`, `generic_http` | RS-232 via IP-serial bridges, smart plugs, screens | TCP / HTTP |
 | | `bluetooth` | BT speakers / headphones | BlueZ |
 

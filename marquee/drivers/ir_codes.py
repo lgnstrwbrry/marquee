@@ -5,12 +5,19 @@ Supported code strings (usable anywhere an IR code goes in the config):
 
     jvc:73:05        JVC protocol, address 0x73, command 0x05 (JVC projector "Power On")
     nec:04:08        NEC protocol, address 0x04, command 0x08
+    nec32:20DF10EF   NEC, the 32-bit value as IR loggers print it (IRremote, IRremoteESP8266,
+                     Tasmota, LIRC code tables): bits in the order they are sent, first bit
+                     = most significant. Also covers "extended" NEC remotes, whose second
+                     address byte isn't the inverse of the first (SMSL, many amps and DACs).
+    20DF10EF:NEC:32  the same, in the "value:protocol:bits" form those tables often use
 
 The result is a list of mark/space durations in microseconds, converted to the
 format each blaster expects (Broadlink packet or Global Caché sendir).
 """
 
 from __future__ import annotations
+
+import re
 
 from .base import DriverError
 
@@ -47,8 +54,23 @@ def nec_timings(address: int, command: int) -> list[int]:
     return t
 
 
+def nec32_timings(value: int) -> list[int]:
+    """NEC frame for a raw 32-bit value, sent most significant bit first."""
+    t = [9000, 4500]
+    for i in range(31, -1, -1):
+        t += [562, 1687 if (value >> i) & 1 else 562]
+    t += [562, 40000]
+    return t
+
+
+_NEC32 = re.compile(r"^(?:nec32:\s*(?:0x)?([0-9a-f]{8})|(?:0x)?([0-9a-f]{8})\s*:\s*nec\s*:\s*32)$")
+
+
 def parse_generated(code: str) -> list[int] | None:
     """Return timings for a generated code string, or None if it isn't one."""
+    m = _NEC32.match(code.strip().lower())
+    if m:
+        return nec32_timings(int(m.group(1) or m.group(2), 16))
     parts = code.strip().lower().split(":")
     if len(parts) != 3 or parts[0] not in ("jvc", "nec"):
         return None

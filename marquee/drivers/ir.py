@@ -8,7 +8,8 @@ assumed state drifts (someone used the original remote), send the command with
 
 Codes are named freely; any code name becomes a command. A code can be a list,
 sent in sequence ``sequence_delay`` apart (e.g. JVC standby needs two presses).
-Codes can be learned (base64/hex/Pronto) or generated: ``jvc:73:05``, ``nec:04:08``. Names that match a
+Codes can be learned (base64/hex/Pronto) or generated: ``jvc:73:05``, ``nec:04:08``, or a 32-bit
+NEC value from a code table, ``nec32:482C807F`` (``482C807F:NEC:32`` works too). Names that match a
 standard command (power_on, volume_up, ...) also work with activities and the
 remote UI. ``inputs`` map friendly names to code names.
 
@@ -159,10 +160,18 @@ def _decode_code(code: str) -> bytes:
         return to_broadlink(generated)
     if code.lower().startswith("hex:"):
         return bytes.fromhex(re.sub(r"\s", "", code[4:]))
+    if re.fullmatch(r"\s*(0x)?[0-9a-fA-F]{8}\s*", code):
+        # 8 hex digits is a code-table value, not a Broadlink packet (it would also pass as base64)
+        raise DriverError(f"{code.strip()!r} looks like a 32-bit NEC value: write it as nec32:{code.strip()[-8:].upper()}")
     try:
         return base64.b64decode(code, validate=True)
     except ValueError:
-        return bytes.fromhex(re.sub(r"\s", "", code))
+        pass
+    raw = re.sub(r"\s", "", code)
+    try:
+        return bytes.fromhex(raw)
+    except ValueError as e:
+        raise DriverError(f"can't read IR code {code!r} (expected base64, hex, nec:/nec32:/jvc:)") from e
 
 
 class BroadlinkIRDriver(IRDriver):
@@ -171,7 +180,7 @@ class BroadlinkIRDriver(IRDriver):
     options_schema = [
         {"key": "host", "label": "Broadlink IP", "type": "host", "required": True},
         {"key": "codes", "label": "IR codes", "type": "codes", "required": True,
-         "help": "name -> learned base64, or generated jvc:73:05 / nec:04:08. Several codes = a sequence."},
+         "help": "name -> learned base64, or generated jvc:73:05 / nec:04:08 / nec32:482C807F. Several codes = a sequence."},
         {"key": "sequence_delay", "label": "Delay between sequenced codes (s)", "type": "float", "default": 1.0},
     ]
     input_help = "IR: map each input to the name of its code"
@@ -259,7 +268,7 @@ class GlobalCacheIRDriver(IRDriver):
         {"key": "host", "label": "Global Caché IP", "type": "host", "required": True},
         {"key": "connector", "label": "IR connector", "type": "string", "default": "1:1"},
         {"key": "codes", "label": "IR codes", "type": "codes", "required": True,
-         "help": "name -> sendir params, pronto:..., or generated jvc:73:05 / nec:04:08"},
+         "help": "name -> sendir params, pronto:..., or generated jvc:73:05 / nec:04:08 / nec32:482C807F"},
         {"key": "sequence_delay", "label": "Delay between sequenced codes (s)", "type": "float", "default": 1.0},
     ]
     input_help = "IR: map each input to the name of its code"
