@@ -241,7 +241,7 @@ def place_support():
 
     # IR driver at the top edge
     small("Q2", "AO3400A", "Package_TO_SOT_SMD", "SOT-23", -6.0, 72.0, {"1": "IR_G", "2": "GND", "3": "IR_K"}, "C20917")
-    small("R20", "22R 1206", "Resistor_SMD", "R_1206_3216Metric", 5.5, 72.5, {"1": "VBAT", "2": "IR_A"}, "C343961")
+    small("R20", "22R 1206", "Resistor_SMD", "R_1206_3216Metric", 5.5, 72.5, {"1": "VBAT", "2": "IR_A"}, "C25364")
     small("R21", "100R", "Resistor_SMD", "R_0402_1005Metric", -9.5, 72.0, {"1": "IR_G_IN", "2": "IR_G"}, "C25076")
     small("R22", "100k", "Resistor_SMD", "R_0402_1005Metric", -9.5, 70.5, {"1": "IR_G", "2": "GND"}, "C25741")
 
