@@ -62,6 +62,8 @@ module except the header holes and its four mounting holes (there's only 3.5 mm 
 
 ### 1. PCB and assembly (JLCPCB)
 Upload `order/pcb/marquee_remote_gerbers.zip`, then for assembly `bom_jlc.csv` and `cpl_jlc.csv`.
+The two parts you solder yourself (D15 IR LED, J3 battery connector) are in `hand_solder.csv`
+instead, because JLC rejects BOM lines that have no placement.
 
 * 2 layers, 1.6 mm, any colour (black looks right behind the translucent caps).
 * Assembly: top side. The 14 switches are through-hole: choose the option that includes

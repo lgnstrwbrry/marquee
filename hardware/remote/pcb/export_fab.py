@@ -1,9 +1,9 @@
 """Fabrication outputs for JLCPCB from the routed board.
 
-    /usr/bin/python3 export_fab.py      -> fab/gerbers.zip, fab/bom_jlc.csv, fab/cpl_jlc.csv, fab/*.png
+    /usr/bin/python3 export_fab.py      -> fab/gerbers.zip, fab/bom_jlc.csv, fab/cpl_jlc.csv, fab/hand_solder.csv, fab/*.png
 
 JLC assembles the SMD parts on the top side (and, optionally, the through-hole switches).
-Parts marked "hand" in the BOM are soldered by you: the IR LED (D15), the battery connector
+Parts in HAND are left out of the JLC BOM (listed in hand_solder.csv) and soldered by you: the IR LED (D15), the battery connector
 (J3, back side) and the module's header pins (J1).
 """
 
@@ -77,14 +77,21 @@ def bom_and_cpl():
         m = re.match(r"([A-Z]+)(\d+)", r)
         return (m.group(1), int(m.group(2))) if m else (r, 0)
 
+    # JLC rejects a BOM line whose designators are missing from the CPL, so the parts you
+    # solder yourself go in their own list instead.
     bom_path = os.path.join(FAB, "bom_jlc.csv")
-    with open(bom_path, "w", newline="") as f:
+    hand_path = os.path.join(FAB, "hand_solder.csv")
+    with open(bom_path, "w", newline="") as f, open(hand_path, "w", newline="") as fh:
         w = csv.writer(f)
-        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #", "MPN", "Qty", "Who fits it"])
+        wh = csv.writer(fh)
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        wh.writerow(["Part", "Designator", "Footprint", "MPN", "Qty"])
         for (val, pkg, lcsc, mpn, hand), refs in sorted(groups.items(), key=lambda kv: natural(sorted(kv[1], key=natural)[0])):
             refs = sorted(refs, key=natural)
-            who = "you (hand solder)" if hand else ("JLC (through-hole)" if refs[0].startswith("SW") else "JLC")
-            w.writerow([val, ",".join(refs), pkg, lcsc, mpn, len(refs), who])
+            if hand or not lcsc:
+                wh.writerow([val, ",".join(refs), pkg, mpn, len(refs)])
+            else:
+                w.writerow([val, ",".join(refs), pkg, lcsc])
     cpl_path = os.path.join(FAB, "cpl_jlc.csv")
     with open(cpl_path, "w", newline="") as f:
         w = csv.writer(f)

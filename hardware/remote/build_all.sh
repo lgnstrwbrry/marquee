@@ -13,7 +13,7 @@ xvfb-run -a python3 cad/render_shell.py # pictures
 
 # collect what you upload to JLC
 rm -rf order && mkdir -p order/pcb order/print/caps order/pictures
-cp pcb/fab/marquee_remote_gerbers.zip pcb/fab/bom_jlc.csv pcb/fab/cpl_jlc.csv order/pcb/
+cp pcb/fab/marquee_remote_gerbers.zip pcb/fab/bom_jlc.csv pcb/fab/cpl_jlc.csv pcb/fab/hand_solder.csv order/pcb/
 cp cad/out/front.step cad/out/back.step order/print/
 cp cad/out/cap_*.step order/print/caps/
 cp pcb/fab/board_top.png pcb/fab/board_bottom.png cad/out/shell_*.png order/pictures/
