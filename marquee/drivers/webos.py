@@ -66,7 +66,20 @@ class WebOSDriver(Driver):
             from aiowebostv import WebOsClient
         except ImportError as e:
             raise DriverError("LG webOS support needs: pip install 'marquee[lg]' (Python 3.12+)") from e
-        return WebOsClient(self.host, key or self.client_key or self.load_credential("client_key"))
+        # The key the TV gave us last wins over one typed into the config: a TV that was reset or
+        # updated issues a new key, and the old one would make it ask "Allow?" on every connect.
+        return WebOsClient(self.host, key or self.load_credential("client_key") or self.client_key)
+
+    def _remember_key(self, c) -> None:
+        """Save the key the TV handed out (after its "Allow" prompt) so it never asks again."""
+        key = getattr(c, "client_key", None)
+        if not key or key == self.load_credential("client_key"):
+            return
+        try:
+            self.save_credential("client_key", key)
+            self.log.info("LG TV accepted Marquee; saved its key so it won't ask again")
+        except DriverError as e:
+            self.log.warning("couldn't save the LG TV's key, it will ask again next time: %s", e)
 
     async def pair_start(self):
         """Connect without a key; the TV shows an 'Allow' prompt. Stores the key it returns."""
@@ -103,8 +116,7 @@ class WebOSDriver(Driver):
                 if quiet:
                     return None
                 raise DriverError(f"LG TV {self.host} not reachable (off, or Wake-on-LAN not enabled?)") from e
-            if not self.client_key and getattr(c, "client_key", None):
-                self.log.warning("LG TV paired; set client_key to %s", c.client_key)
+            self._remember_key(c)
             self.update(online=True)
             self._learn_mac()
             self._read_state(c)

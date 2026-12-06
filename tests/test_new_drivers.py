@@ -418,6 +418,41 @@ async def test_webos_power_on_explains_missing_mac(monkeypatch):
         await d.execute("power_on")
 
 
+async def test_webos_saves_the_key_from_an_accepted_prompt(monkeypatch, tmp_path):
+    """Accepting the TV's prompt during a normal connect must stick across restarts."""
+    import aiowebostv
+
+    made = []
+
+    class Client(FakeWebOs):
+        def __init__(self, host, key):
+            super().__init__()
+            made.append(key)
+            self.client_key = key
+
+        async def connect(self):
+            self.connected = True
+            if not self.client_key:
+                self.client_key = "0123456789abcdef0123456789abcdef"   # user pressed Allow on the TV
+
+    monkeypatch.setattr(aiowebostv, "WebOsClient", Client)
+    monkeypatch.setattr("marquee.drivers.webos.neighbor_mac", lambda ip: None)
+    first = make("webos", host="tv")
+    first.storage = tmp_path
+    await first.refresh()
+    assert made == [None]
+
+    again = make("webos", host="tv")          # restart / settings reload
+    again.storage = tmp_path
+    await again.refresh()
+    assert made[-1] == "0123456789abcdef0123456789abcdef"   # no second prompt
+
+    stale = make("webos", host="tv", client_key="ffffffffffffffffffffffffffffffff")
+    stale.storage = tmp_path
+    await stale.refresh()
+    assert made[-1] == "0123456789abcdef0123456789abcdef"   # the TV's latest key beats an old typed one
+
+
 def test_webos_ignores_ip_control_keycode_as_client_key():
     assert make("webos", host="tv", client_key="AB12CD34").client_key is None  # IP Control keycode
     assert make("webos", host="tv", client_key="0123456789abcdef0123456789abcdef").client_key
