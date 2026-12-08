@@ -256,7 +256,23 @@
       reorderBtns("devices", i),
       h("span", { class: "chev" }, icon("i-next"))));
     return h("div", {}, h("div", { class: "list" }, ...rows),
-      h("button", { class: "add", onclick: chooseType }, "+ Add device"));
+      h("button", { class: "add", onclick: chooseType }, "+ Add device"),
+      roomsCard());
+  }
+
+  // Rooms come from the devices' (and activities') Room field; this only sets their icons.
+  function roomsCard() {
+    const names = roomNames();
+    const icons = Object.fromEntries((cfg.rooms || []).filter((r) => r.icon).map((r) => [String(r.name).trim(), r.icon]));
+    return h("div", { class: "card-form rooms-card" },
+      h("div", { class: "flabel big" }, "Rooms"),
+      names.length
+        ? h("div", { class: "list" }, ...names.map((n) => h("div", { class: "lrow room-row" },
+            h("div", { class: "lmain" }, h("div", { class: "lname" }, n),
+              iconField(icons[n], (v) => save(() => api(`/api/config/rooms/${encodeURIComponent(n)}`, "PUT", { icon: v || null, version: cfg.version }), `${n}: icon saved`),
+                { defaultIcon: "home" })))))
+        : h("p", { class: "fhelp" }, "No rooms yet. Give devices a Room and they'll appear here."),
+      h("p", { class: "fhelp" }, "Pick a built-in icon or upload your own image. To add or rename a room, change the Room on its devices."));
   }
 
   function activitiesList() {
@@ -339,10 +355,43 @@
   const sysAct = async (fn, msg) => { try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { toast(e.message, true); throw e; } };
 
   function systemPanel() {
-    const box = h("div", { class: "stack" }, h("div", { class: "empty" }, "Loading system info…"));
-    api("/api/system/info").then((info) => put(box, ...systemSections(info)))
-      .catch((e) => put(box, h("div", { class: "banner bad" }, e.message)));
-    return box;
+    const info = h("div", { class: "stack" }, h("div", { class: "empty" }, "Loading system info…"));
+    api("/api/system/info").then((d) => put(info, ...systemSections(d)))
+      .catch((e) => put(info, h("div", { class: "banner bad" }, e.message)));
+    return h("div", { class: "stack" }, appearanceCard(), info);
+  }
+
+  // Colour theme: each phone can pick its own; one choice can also become everyone's default.
+  function appearanceCard() {
+    const T = window.MarqueeTheme;
+    const wrap = h("div", { class: "stack" });
+    const draw = () => {
+      const def = (M.S && M.S.theme) || "marquee", mine = T.mine(), cur = T.current();
+      const label = (k) => (T.THEMES[k] || T.THEMES.marquee).label;
+      put(wrap,
+        h("div", { class: "themes", role: "radiogroup", "aria-label": "Colour theme" },
+          ...Object.entries(T.THEMES).map(([k, t]) => h("button", {
+            type: "button", role: "radio", "aria-checked": String(cur === k), class: "theme-pick" + (cur === k ? " on" : ""),
+            onclick: () => { T.setMine(k === def ? null : k); draw(); },
+          },
+            h("div", { class: "sw", style: `background: radial-gradient(90px 40px at 50% -6px, ${t.glow}, ${t.bg})` },
+              h("b", { style: `background:${t.surface}` }), h("i", { style: `background:${t.accent}` })),
+            h("span", {}, t.label)))),
+        h("p", { class: "fhelp" }, mine
+          ? `This phone uses ${label(mine)}. Phones that haven't picked one use ${label(def)}.`
+          : `This phone follows the default for every phone: ${label(def)}.`),
+        cur !== def
+          ? h("button", { type: "button", class: "ghost", onclick: async () => {
+              try {
+                await api("/api/config/theme", "PUT", { theme: cur, version: cfg.version });
+                M.S.theme = cur; T.setDefault(cur); T.setMine(null);
+                toast(`${label(cur)} is now the default for every phone`); await load(true); draw();
+              } catch (e) { toast(e.message, true); }
+            } }, `Use ${label(cur)} on every phone`)
+          : null);
+    };
+    draw();
+    return card("Appearance", wrap);
   }
 
   function systemSections(info) {

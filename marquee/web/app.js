@@ -115,6 +115,8 @@
     switch (ev.type) {
       case "hello":
         S.title = ev.title; S.activities = ev.activities; S.rooms = ev.rooms || [];
+        S.roomIcons = ev.room_icons || {}; S.theme = ev.theme || "marquee";
+        if (window.MarqueeTheme) window.MarqueeTheme.setDefault(S.theme);
         S.engines = {};
         for (const [r, snap] of Object.entries((ev.activity && ev.activity.rooms) || {})) setEng(r, snap);
         if (ev.activity && ev.activity.room != null) setEng(ev.activity.room, ev.activity);
@@ -165,6 +167,11 @@
   const roomsOn = () => S.rooms.length > 0;
   const inRoom = (room) => S.room === ALL || !roomsOn() || room === S.room || !room;
   const roomLabel = (r) => (r === ALL ? "All rooms" : r || "Whole house");
+  const roomIcon = (r) => iconEl(r === ALL ? "home" : (S.roomIcons || {})[r] || "home", "home");
+  function showRoomName() {
+    $("#roomIcon").replaceChildren(roomIcon(S.room));
+    $("#roomName").textContent = roomLabel(S.room);
+  }
 
   function pickInitialRoom() {
     const fromUrl = new URLSearchParams(location.search).get("room");
@@ -176,12 +183,12 @@
     S.sheetRoom = S.room === ALL ? S.sheetRoom : S.room;
     $("#roomBtn").classList.toggle("hidden", !roomsOn());
     document.querySelector("header.top").classList.toggle("has-rooms", roomsOn());
-    $("#roomName").textContent = roomLabel(S.room);
+    showRoomName();
   }
   function setRoom(r) {
     S.room = r; safeSet("marquee.room", r);
     if (r !== ALL) S.sheetRoom = r;
-    $("#roomName").textContent = roomLabel(r);
+    showRoomName();
     $("#roomModal").classList.add("hidden");
     renderAll();
     window.Marquee.remote && window.Marquee.remote.roomChanged && window.Marquee.remote.roomChanged();
@@ -189,7 +196,7 @@
   function openRoomPicker() {
     const running = (r) => { const a = actById(eng(r).current); return a && eng(r).status !== "idle" ? a.name : ""; };
     const btn = (r, note) => h("button", { type: "button", class: S.room === r ? "on" : "", onclick: () => setRoom(r) },
-      h("span", {}, roomLabel(r)), h("span", { class: "muted" }, note));
+      h("span", { class: "rl-name" }, h("span", { class: "rl-ico" }, roomIcon(r)), roomLabel(r)), h("span", { class: "muted" }, note));
     $("#roomList").replaceChildren(...S.rooms.map((r) => btn(r, running(r))), btn(ALL, ""));
     $("#roomModal").classList.remove("hidden");
   }
@@ -211,6 +218,9 @@
     } else txt = live.map((e) => actById(e.current)?.name).filter(Boolean).join(" · ");
     $("#nowText").textContent = txt;
     const mine = S.room === ALL ? null : eng(S.room), a = mine && actById(mine.current);
+    const fixable = fixTarget();
+    $("#fixBtn").classList.toggle("hidden", !fixable);
+    if (fixable) $("#fixLabel").textContent = fixable.engine.status === "error" ? `${fixable.act.name} had a problem: Fix` : "Something not right? Fix";
     $("#offLabel").textContent = a && mine.status !== "idle" ? `Turn off ${a.name}`
       : S.room && S.room !== ALL ? `Turn off ${S.room}` : "Turn everything off";
   }
@@ -237,7 +247,7 @@
     const acts = S.activities.filter((a) => inRoom(a.room || ""));
     if (S.room !== ALL || !roomsOn()) { grid.replaceChildren(...acts.map(activityCard)); return; }
     const groups = [...S.rooms, ""].map((r) => [r, acts.filter((a) => (a.room || "") === r)]).filter(([, l]) => l.length);
-    grid.replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, roomLabel(r)), ...l.map(activityCard)]));
+    grid.replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(r)), roomLabel(r)), ...l.map(activityCard)]));
   }
 
   function startActivity(a) {
@@ -274,15 +284,16 @@
 
   function renderSheet() {
     const e = eng(S.sheetRoom), a = actById(e.current);
-    const phase = { start: "Starting", stop: "Stopping", all_off: "Power off" }[e.phase] || "Activity";
+    const phase = { start: "Starting", stop: "Stopping", all_off: "Power off", fix: "Fixing" }[e.phase] || "Activity";
     $("#sheetPhase").textContent = phase;
     const place = S.sheetRoom === ALL || !S.sheetRoom ? "Everything" : S.sheetRoom;
     $("#sheetTitle").textContent = e.phase === "all_off" ? place : (a?.name ?? place);
     const st = $("#sheetStatus");
-    const busy = e.status === "starting" || e.status === "stopping";
+    const busy = e.status === "starting" || e.status === "stopping" || e.phase === "fix";
     st.textContent = busy ? "Working…" : e.status === "error" ? "Problem" : e.status === "active" ? "Ready" : "Done";
     st.className = "sheet-status" + (e.status === "error" ? " error" : busy ? "" : " ok");
     $("#sheetCancel").classList.toggle("hidden", !busy);
+    $("#sheetFix").classList.toggle("hidden", !(e.status === "error" && a));
 
     const steps = (e.steps || []).slice().sort((x, y) => cmpIndex(x.index, y.index));
     $("#steps").replaceChildren(...steps.map((s) => h("li", { class: s.index.includes(".") ? "child" : "" },
@@ -308,6 +319,47 @@
     return 0;
   }
 
+  // -- fix
+  // Like a universal remote's Help button: resend a device's start commands (or all of them)
+  // when something didn't turn on or didn't switch input.
+
+  /** The running activity Fix applies to in this view: this room's, else a house-wide one. */
+  function fixTarget() {
+    const rooms = S.room === ALL ? Object.keys(S.engines).filter((r) => r !== ALL) : [S.room, ...(S.room ? [""] : [])];
+    const live = rooms.map(eng).filter((e) => e.current && (e.status === "active" || e.status === "error"));
+    if (live.length !== 1) return null;            // nothing running, or ambiguous on "All rooms"
+    const act = actById(live[0].current);
+    return act ? { act, engine: live[0] } : null;
+  }
+
+  async function openFix(act) {
+    act = act || (fixTarget() || {}).act;
+    if (!act) return toast("Nothing is running to fix", true);
+    let plan = [];
+    try { plan = await api(`/api/activities/${encodeURIComponent(act.id)}/fix`); } catch (e) { return toast(e.message, true); }
+    const go = (device) => {
+      $("#fixModal").classList.add("hidden");
+      S.sheetPinned = true; S.sheetRoom = act.room || "";
+      setEng(S.sheetRoom, { steps: [], phase: "fix" });
+      openSheet(); renderSheet();
+      run(api(`/api/activities/${encodeURIComponent(act.id)}/fix`, "POST", device ? { device } : {}));
+    };
+    $("#fixTitle").textContent = `Fix ${act.name}`;
+    $("#fixList").replaceChildren(...plan.map((p) => {
+      const d = S.devices[p.device] || {};
+      return h("button", { type: "button", onclick: () => go(p.device) },
+        h("span", { class: "fx-ico" }, iconEl(d.icon, "remote")),
+        h("span", {}, h("div", { class: "fx-name" }, p.name), h("div", { class: "fx-steps" }, p.steps.map((x) => x.replace(/^[^:]*:\s*/, "")).join(" · "))),
+        h("span", { class: "fx-go" }, "Resend"));
+    }));
+    $("#fixAll").onclick = () => go(null);
+    $("#fixModal").classList.remove("hidden");
+  }
+  $("#fixBtn").addEventListener("click", () => openFix());
+  $("#sheetFix").addEventListener("click", () => { closeSheet(); openFix(actById(eng(S.sheetRoom).current)); });
+  $("#fixClose").addEventListener("click", () => $("#fixModal").classList.add("hidden"));
+  $("#fixModal").addEventListener("click", (e) => { if (e.target.id === "fixModal") $("#fixModal").classList.add("hidden"); });
+
   // -- remote (implemented in remote.js)
   function renderRemote() { window.Marquee.remote && window.Marquee.remote.render(); }
   function renderRemoteState() { window.Marquee.remote && window.Marquee.remote.update(); }
@@ -317,7 +369,7 @@
     const devs = S.order.map((id) => S.devices[id]).filter((d) => inRoom(d.room || ""));
     if (S.room !== ALL || !roomsOn()) { $("#deviceList").replaceChildren(...devs.map(deviceCard)); return; }
     const groups = [...S.rooms, ""].map((r) => [r, devs.filter((d) => (d.room || "") === r)]).filter(([, l]) => l.length);
-    $("#deviceList").replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, r || "Shared"), ...l.map(deviceCard)]));
+    $("#deviceList").replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(r)), r || "Shared"), ...l.map(deviceCard)]));
   }
   function renderDevice(d) {
     const old = document.getElementById("dev-" + d.id);
@@ -427,7 +479,7 @@
 
   // Shared helpers for settings.js
   window.Marquee = {
-    api, h, icon, iconEl, toast, run, S, ALL, eng, inRoom: (r) => inRoom(r || ""), roomsOn: () => roomsOn(),
+    api, h, icon, iconEl, toast, run, S, ALL, eng, openFix, inRoom: (r) => inRoom(r || ""), roomsOn: () => roomsOn(),
     authHeaders: () => (token ? { Authorization: "Bearer " + token } : {}),
     setToken: (t) => { token = t || null; if (t) safeSet("marquee.token", t); else try { localStorage.removeItem("marquee.token"); } catch { /* ignore */ } connect(); },
     offButton: () => $("#offBtn").click(),

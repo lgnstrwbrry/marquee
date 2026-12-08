@@ -218,6 +218,19 @@ class ServerConfig(BaseModel):
     update_repo: str | None = None
     #: "stable" or "beta" (beta includes pre-releases).
     update_channel: str | None = None
+    #: Colour theme every phone uses unless it picks its own (see THEMES).
+    theme: str = "marquee"
+
+
+THEMES = ["marquee", "midnight", "velvet", "emerald", "oled", "daylight"]
+
+
+class RoomConfig(BaseModel):
+    """Optional per-room settings. Rooms themselves come from devices' and activities' room."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    icon: str | None = None
 
 
 class AppConfig(BaseModel):
@@ -226,9 +239,15 @@ class AppConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     devices: list[DeviceConfig] = Field(default_factory=list)
     activities: list[Activity] = Field(default_factory=list)
+    rooms: list[RoomConfig] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_refs(self) -> "AppConfig":
+        if self.server.theme not in THEMES:
+            raise ValueError(f"server.theme must be one of {THEMES}")
+        names = [r.name.strip() for r in self.rooms]
+        if len(names) != len(set(names)):
+            raise ValueError("rooms: each room can only be listed once")
         dev_ids = [d.id for d in self.devices]
         dupes = {i for i in dev_ids if dev_ids.count(i) > 1}
         if dupes:
@@ -272,9 +291,13 @@ class AppConfig(BaseModel):
     # "" is the house-wide room: used when nothing has a room (so a setup without rooms
     # behaves as before) and for activities that span rooms.
 
-    def rooms(self) -> list[str]:
-        """Named rooms, in the order they first appear (devices, then activities)."""
+    def room_names(self) -> list[str]:
+        """Named rooms: those in the rooms section first, then any other room a device or
+        activity mentions, in the order they first appear."""
         seen: dict[str, None] = {}
+        for r in self.rooms:
+            if r.name.strip():
+                seen.setdefault(r.name.strip(), None)
         for d in self.devices:
             if d.room and d.room.strip():
                 seen.setdefault(d.room.strip(), None)
@@ -282,6 +305,9 @@ class AppConfig(BaseModel):
             if a.room and a.room.strip():
                 seen.setdefault(a.room.strip(), None)
         return list(seen)
+
+    def room_icons(self) -> dict[str, str]:
+        return {r.name.strip(): r.icon for r in self.rooms if r.icon}
 
     def device_room(self, device_id: str) -> str:
         try:

@@ -18,7 +18,7 @@ from . import __version__
 from .activities import ActivityEngine, ActivityError
 import yaml
 
-from .config import AppConfig, ConfigError, substitute_env
+from .config import THEMES, AppConfig, ConfigError, substitute_env
 from .config_store import ConfigStore, VersionConflict
 from .controls import effective_controls
 from .icons import DEFAULT_DEVICE_ICONS, ICON_SET, IconError, IconStore
@@ -137,7 +137,9 @@ class Controller:
         assert self.engine and self.devices
         return {
             "title": self.config.server.title,
-            "rooms": self.config.rooms(),
+            "rooms": self.config.room_names(),
+            "room_icons": self.config.room_icons(),
+            "theme": self.config.server.theme,
             "activity": self.engine.snapshot(),
             "activities": self.activities(),
             "devices": self.devices.snapshot(),
@@ -235,6 +237,18 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
     @app.post("/api/activities/{activity_id}/start", dependencies=auth)
     async def start_activity(activity_id: str, wait: bool = Query(False)):
         task = await ctl.engine.start(activity_id)  # type: ignore[union-attr]
+        return await maybe_wait(task, wait, ctl.engine.last_room)  # type: ignore[union-attr]
+
+    @app.get("/api/activities/{activity_id}/fix", dependencies=auth)
+    async def fix_plan(activity_id: str):
+        """What Fix would resend, per device."""
+        return ctl.engine.fix_plan(activity_id)  # type: ignore[union-attr]
+
+    @app.post("/api/activities/{activity_id}/fix", dependencies=auth)
+    async def fix_activity(activity_id: str, body: dict[str, Any] | None = Body(default=None),
+                           wait: bool = Query(False)):
+        """Send the start commands again (one device, or all), ignoring "already on"."""
+        task = await ctl.engine.fix(activity_id, (body or {}).get("device"))  # type: ignore[union-attr]
         return await maybe_wait(task, wait, ctl.engine.last_room)  # type: ignore[union-attr]
 
     # ``room`` scopes stop / cancel / all-off / the remote to one room. Without it they act on
@@ -398,6 +412,19 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
         if ctl.engine and activity_id in ctl.engine.running().values():
             raise HTTPException(409, "stop this activity before deleting it")
         return await applied(store().delete_activity(activity_id, version))
+
+    @app.put("/api/config/rooms/{name}", dependencies=auth)
+    async def set_room(name: str, body: dict[str, Any] = Body(...)):
+        """Room settings (just the icon for now); {"icon": null} goes back to the default."""
+        return await applied(store().set_room_icon(name, body.get("icon"), body.get("version")))
+
+    @app.put("/api/config/theme", dependencies=auth)
+    async def set_theme(body: dict[str, Any] = Body(...)):
+        """Default colour theme for every phone that hasn't picked its own."""
+        theme = str(body.get("theme", ""))
+        if theme not in THEMES:
+            raise HTTPException(400, f"theme must be one of {THEMES}")
+        return await applied(store().set_theme(theme, body.get("version")))
 
     @app.post("/api/config/reorder", dependencies=auth)
     async def reorder(body: dict[str, Any] = Body(...)):

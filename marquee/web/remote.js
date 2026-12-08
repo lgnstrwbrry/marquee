@@ -131,11 +131,13 @@
             : null)
       : h("div", { class: "remote-head" },
           h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
+          h("div", { class: "remote-acts" },
+          h("button", { class: "ghost", onclick: () => M.openFix(act) }, "Fix"),
           h("button", { class: "ghost danger", onclick: () => {
             const e = liveEngine();      // stop that activity's room, even when showing all rooms
             if (S.room === M.ALL && e) M.run(M.api("/api/activity/stop?room=" + encodeURIComponent(e.room || ""), "POST"));
             else M.offButton();
-          } }, "Stop"));
+          } }, "Stop")));
 
     put($("#remote"),
       picker(),

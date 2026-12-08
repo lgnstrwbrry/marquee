@@ -220,6 +220,7 @@ class ConfigStore:
             "server": doc.get("server", {}),
             "devices": doc.get("devices", []),
             "activities": doc.get("activities", []),
+            "rooms": doc.get("rooms", []),
             "secrets": [
                 {"name": n, "stored": n in names, "env": n in os.environ}
                 for n in sorted(names | set(refs))
@@ -369,6 +370,40 @@ class ConfigStore:
         doc["activities"] = CommentedSeq(a for a in doc["activities"] if a.get("id") != activity_id)
         if len(doc["activities"]) == before:
             raise ConfigError(f"no activity '{activity_id}'")
+        return self._commit(self._dump(doc), version)
+
+    def set_room_icon(self, name: str, icon: str | None, version: str | None) -> str:
+        """Give a room an icon (None: back to the default). Keeps the rooms section tidy."""
+        name = name.strip()
+        if not name:
+            raise ConfigError("room name is empty")
+        doc = self.doc()
+        rooms = doc.get("rooms")
+        if rooms is None:
+            rooms = doc["rooms"] = CommentedSeq()
+        entry = next((r for r in rooms if str(r.get("name", "")).strip() == name), None)
+        if icon:
+            if entry is None:
+                rooms.append(_flow({"name": name, "icon": icon}))
+            else:
+                entry["icon"] = icon
+        elif entry is not None:
+            entry.pop("icon", None)
+            if set(entry) == {"name"}:
+                rooms.remove(entry)
+        if not rooms:
+            del doc["rooms"]
+        return self._commit(self._dump(doc), version)
+
+    def set_theme(self, theme: str, version: str | None) -> str:
+        doc = self.doc()
+        server = doc.get("server")
+        if server is None:
+            server = doc["server"] = CommentedMap()
+        if theme == "marquee":
+            server.pop("theme", None)
+        else:
+            server["theme"] = theme
         return self._commit(self._dump(doc), version)
 
     def reorder(self, section: str, ids: list[str], version: str | None) -> str:

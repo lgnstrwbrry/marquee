@@ -113,6 +113,15 @@ activities:
   `http://<marquee>/?room=Theater` and add that to the home screen. The API takes `?room=` on
   `/api/activity/stop`, `/api/activity/cancel`, `/api/all-off` and `/api/remote/...`; without it,
   stop and all-off act on every room.
+  Give a room an icon under **Settings → Devices → Rooms**: a built-in one or your own image.
+- **Fix:** if a device didn't turn on or didn't switch input, tap **Something not right? Fix**
+  (also on the remote, and on the progress sheet when a step failed). Pick the device and Marquee
+  sends its start commands again, including power on even if it thinks the device is already on;
+  or resend the whole start sequence. `GET /api/activities/{id}/fix` lists what would be resent,
+  `POST` it (optionally `{"device": "projector"}`) to do it.
+- **Themes:** Marquee (amber), Midnight, Velvet, Emerald, OLED black and Daylight, under
+  **Settings → System → Appearance**. Each phone can pick its own; **Use … on every phone** sets
+  the default (`server.theme` in the config).
 - **Steps** support `retries`, `retry_delay`, `continue_on_error`, `label`, and `when: {device, key, equals}`.
 - Starting a new activity **cancels** one that's still running. The current activity survives restarts.
 

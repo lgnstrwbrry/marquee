@@ -30,6 +30,36 @@ class ActivityError(Exception):
 ALL = "*"   # pseudo-room for "turn the whole house off"
 
 
+def _flatten(steps: list[Step]) -> list[Step]:
+    out: list[Step] = []
+    for st in steps:
+        out.extend(_flatten(st.parallel or []) if st.kind == "parallel" else [st])
+    return out
+
+
+def _forced(steps: list[Step], device: str | None) -> list[Step]:
+    """Copy of a start sequence for Fix: commands get force=True (so "already on" isn't
+    skipped) and never stop the run. With a device, keep only its commands and waits."""
+    out: list[Step] = []
+    for st in steps:
+        if st.kind == "parallel":
+            kids = _forced(st.parallel or [], device)
+            if len(kids) == 1:
+                out.append(kids[0])
+            elif kids:
+                out.append(st.model_copy(update={"parallel": kids, "continue_on_error": True}))
+        elif st.kind == "command":
+            if device is None or st.device == device:
+                out.append(st.model_copy(update={"args": {**st.args, "force": True}, "continue_on_error": True,
+                                                  "when": st.when if device is None else None}))
+        elif st.kind == "wait_for":
+            if device is None or st.wait_for.device == device:  # type: ignore[union-attr]
+                out.append(st.model_copy(update={"continue_on_error": True}))
+        elif device is None:                                    # delays only make sense in the full run
+            out.append(st)
+    return out
+
+
 class RoomEngine:
     def __init__(self, room: str, owner: "ActivityEngine") -> None:
         self.room = room
@@ -134,7 +164,7 @@ class RoomEngine:
             return step.label
         if step.kind == "command":
             nice = step.command.replace("_", " ")  # type: ignore[union-attr]
-            arg = ", ".join(str(v) for v in step.args.values())
+            arg = ", ".join(str(v) for k, v in step.args.items() if k != "force")
             return f"{self._name(step.device)}: {nice}" + (f" → {arg}" if arg else "")  # type: ignore[arg-type]
         if step.kind == "wait_for":
             w = step.wait_for
@@ -246,6 +276,53 @@ class RoomEngine:
             if drv is not None and "power_off" in drv.commands():
                 out.append(Step(device=d, command="power_off", continue_on_error=True))
         return out
+
+    # -- fix --------------------------------------------------------------------
+    # Like a universal remote's Help button: something didn't turn on or didn't switch input,
+    # so send that device's start commands again, without the "it's already on" shortcut.
+
+    def fix_plan(self, act: Activity) -> list[dict[str, Any]]:
+        """Per device: what Fix would resend, in order."""
+        out = []
+        for d in act.devices():
+            steps = _forced(act.start, d)
+            labels = [self._label(st) for st in _flatten(steps) if st.kind in ("command", "wait_for")]
+            if labels:
+                out.append({"device": d, "name": self._name(d), "steps": labels})
+        return out
+
+    async def fix(self, act: Activity, device: str | None = None) -> asyncio.Task:
+        async with self._lock:
+            if self.current != act.id or self.status not in ("active", "error"):
+                raise ActivityError(f"{act.name} isn't running" + (f" in {self.room}" if self.room else ""))
+            if self.busy:
+                raise ActivityError("wait for the current steps to finish")
+            if device is not None and device not in act.devices():
+                raise ActivityError(f"{act.name} doesn't use '{device}'")
+            self._task = asyncio.create_task(self._run_fix(act, device), name=f"fix:{act.id}")
+            return self._task
+
+    async def _run_fix(self, act: Activity, device: str | None) -> None:
+        what = self._name(device) if device else act.name
+        steps = _forced(act.start, device)
+        self._begin("fix", act.id)
+        self.phase = "fix"
+        self.bus.publish("activity_status", **self.snapshot())
+        self.bus.log(f"Fixing {what}: sending its start commands again", activity=act.id)
+        try:
+            await self._run_steps(steps, act.id)
+        except asyncio.CancelledError:
+            self._set_status("active", act.id, phase=None)
+            raise
+        except Exception as e:      # continue_on_error is set on every step; this is a safety net
+            self.bus.log(f"Fix {what}: {e}", "error", activity=act.id)
+        failed = [s for s in self.steps if s.get("status") == "failed"]
+        if failed:
+            self._set_status("error", act.id, error=f"Fix didn't work for: {', '.join(s['label'] for s in failed)}")
+            self.bus.log(f"Fix {what}: {len(failed)} step(s) still failing", "error", activity=act.id)
+        else:
+            self._set_status("active", act.id)
+            self.bus.log(f"Fixed {what}", activity=act.id)
 
     async def _run_start(self, act: Activity, prev: Activity | None) -> None:
         self._begin("start", act.id)
@@ -434,9 +511,25 @@ class ActivityEngine:
         for eng in targets:
             await eng.cancel()
 
+    def fix_plan(self, activity_id: str) -> list[dict[str, Any]]:
+        act = self._act(activity_id)
+        return self.room(self.room_of(act)).fix_plan(act)
+
+    async def fix(self, activity_id: str, device: str | None = None) -> asyncio.Task:
+        act = self._act(activity_id)
+        eng = self.room(self.room_of(act))
+        self.last_room = eng.room
+        return await eng.fix(act, device)
+
+    def _act(self, activity_id: str) -> Activity:
+        try:
+            return self.config.activity(activity_id)
+        except KeyError:
+            raise ActivityError(f"unknown activity '{activity_id}'") from None
+
     async def all_off(self, room: str | None = None) -> asyncio.Task:
         """Turn off one room (its devices and whatever its activity uses), or the whole house."""
-        if room is None or room.strip() == ALL or (room.strip() == "" and not self.config.rooms()):
+        if room is None or room.strip() == ALL or (room.strip() == "" and not self.config.room_names()):
             for eng in list(self.rooms.values()):
                 await eng.cancel()
                 if eng.room != ALL and (eng.current or eng.status != "idle"):
