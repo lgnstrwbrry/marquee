@@ -104,3 +104,4 @@ Recommendation: run it in Docker with host networking. If you need Bluetooth, us
 - **Phase 2:** fill in real device models and tune timings; IR learning helper flows in the UI; Home Assistant integration (REST commands / MQTT discovery); scheduled activities.
 - **Done:** in-app config editor and activity builder; Remote-app style control; 34 device types; Raspberry Pi 5 appliance image with in-app updates
 - **Phase 3:** multi-instance federation, macros on physical remote buttons (an IR receiver on the Pi via `ir-keytable`).
+- **Planned:** haptic feedback on iPhone and Android ([#11](https://github.com/lgnstrwbrry/marquee/issues/11)): Vibration API on Android, the iOS 18 switch-control workaround on iPhone, with an on/off setting per phone.
