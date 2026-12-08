@@ -38,10 +38,13 @@ The update source is set at build time (`MARQUEE_UPDATE_REPO`, from the repo tha
 
 ## Building a release (GitHub Actions)
 
-```bash
-# bump marquee/__init__.py and pyproject.toml to the new version, then:
-git tag v0.4.6 && git push --tags
-```
+First bump the version in `marquee/__init__.py` and `pyproject.toml` and push to main. Then
+either:
+
+- **From the GitHub app or the website:** Actions → **Publish release** → **Run workflow**. It tags
+  the latest main as `v<version>` itself, so the tag always matches, and refuses to run if that
+  version is already released. From a terminal: `gh workflow run publish.yml`.
+- **Or push a tag yourself:** `git tag v0.4.9 && git push --tags`.
 
 `.github/workflows/release.yml` then:
 1. runs the tests and builds the wheel,

@@ -1,0 +1,21 @@
+# One tap to release, e.g. from the GitHub app: Actions -> Publish release -> Run workflow.
+# Tags the latest main as v<version in marquee/__init__.py>, runs the tests, builds the
+# wheel and Raspberry Pi image, and publishes the GitHub Release. Refuses to run if that
+# version is already released, so bump the version first.
+name: Publish release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      publish: true
+    secrets: inherit

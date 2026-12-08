@@ -1,4 +1,9 @@
-# Tag a version (git tag v0.4.6 && git push --tags) to build:
+# Two ways to release (both build and attach the same files):
+#   * run "Publish release" (publish.yml) from the Actions tab or the GitHub app: it tags the
+#     current main as v<version from marquee/__init__.py> and publishes;
+#   * or push a tag yourself (git tag v0.4.9 && git push --tags).
+# Running this workflow directly (workflow_dispatch) only builds, for testing.
+# Either way it builds:
 #   * the Python wheel + SHA256SUMS (used by in-app updates)
 #   * the Raspberry Pi image (marquee-<version>-arm64.img.xz)
 #   * a Raspberry Pi Imager repository file (marquee-imager.json)
@@ -8,6 +13,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  workflow_call:              # from publish.yml
+    inputs:
+      publish:
+        description: Tag the commit as v<version> and publish the release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,8 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0                 # tags, to refuse publishing a version twice
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -31,7 +45,19 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v${VER}" != "${GITHUB_REF_NAME}" ]; then
             echo "Tag ${GITHUB_REF_NAME} doesn't match package version ${VER}"; exit 1
           fi
+          TAG=""
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          if [ "${PUBLISH}" = "true" ]; then
+            TAG="v${VER}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "::error::${TAG} is already released. Bump the version in marquee/__init__.py and pyproject.toml first."
+              exit 1
+            fi
+          fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        env:
+          PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
       - uses: actions/upload-artifact@v4
         with:
           name: wheel
@@ -83,8 +109,10 @@ jobs:
           NAME="marquee-${{ needs.wheel.outputs.version }}-arm64.img.xz"
           mkdir -p out && cp "$IMG" "out/${NAME}"
           python3 scripts/make_imager_json.py "out/${NAME}" \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${NAME}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG:-$GITHUB_REF_NAME}/${NAME}" \
             "${{ needs.wheel.outputs.version }}" out/marquee-imager.json
+        env:
+          TAG: ${{ needs.wheel.outputs.tag }}
       - uses: actions/upload-artifact@v4
         with:
           name: image
@@ -94,7 +122,7 @@ jobs:
   release:
     needs: [wheel, image]
     runs-on: ubuntu-latest
-    if: github.ref_type == 'tag'
+    if: needs.wheel.outputs.tag != ''
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -108,5 +136,7 @@ jobs:
             assets/*.img.xz
             assets/marquee-imager.json
             assets/SHA256SUMS
+          tag_name: ${{ needs.wheel.outputs.tag }}
+          target_commitish: ${{ github.sha }}   # creates the tag here when publishing from main
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc') }}
+          prerelease: ${{ contains(needs.wheel.outputs.tag, 'a') || contains(needs.wheel.outputs.tag, 'b') || contains(needs.wheel.outputs.tag, 'rc') }}
