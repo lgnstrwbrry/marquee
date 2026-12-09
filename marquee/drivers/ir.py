@@ -129,6 +129,11 @@ class IRDriver(Driver):
         else:
             await super().cmd_power_toggle()
 
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """Learned codes named like inputs (input_hdmi1, hdmi2, source_tv ...)."""
+        return [{"code": k, "name": k.replace("_", " ").title()} for k in self.codes
+                if re.match(r"(input|hdmi|source|src)", k, re.I) and k not in self.inputs.values()]
+
     async def cmd_set_input(self, input: str) -> None:
         await self._send_named(self.resolve_input(input))
         self.update(input=input)

@@ -176,6 +176,36 @@ async def test_integra_driver():
         await avr.close()
 
 
+async def test_integra_input_list_uses_the_receivers_names():
+    avr = FakeIntegra()
+    avr.state["NRI"] = ('<?xml version="1.0"?><response><device><selectorlist count="4">'
+                        '<selector id="10" value="1" name="Zidoo" zone="1"/><selector id="11" value="1" name="Apple TV"/>'
+                        '<selector id="02" value="0" name="GAME"/><selector id="2B" value="1" name="NET"/>'
+                        '</selectorlist></device></response>')
+    await avr.start()
+    d = make("integra", host="127.0.0.1", port=avr.port, inputs={"appletv": "11"})
+    try:
+        await d.start()
+        got = await d.input_choices()
+        by_code = {i["code"]: i for i in got["inputs"]}
+        assert got["live"] is True and got["error"] is None
+        assert by_code["11"]["value"] == "appletv" and by_code["11"]["detail"] == "Apple TV"   # your name kept
+        assert by_code["10"] == {"value": "10", "code": "10", "name": "Zidoo", "source": "device", "preset": "BD/DVD"}
+        assert "02" not in {c for c, i in by_code.items() if i["source"] == "device"}           # disabled input
+        assert by_code["02"]["source"] == "preset"                                              # still offered
+    finally:
+        await d.stop()
+        await avr.close()
+
+
+async def test_input_choices_fall_back_to_presets_when_the_device_is_off():
+    d = make("integra", host="127.0.0.1", port=1)      # nothing listening
+    got = await d.input_choices()
+    assert got["live"] is False and got["error"]
+    assert {i["name"] for i in got["inputs"]} >= {"BD/DVD", "GAME", "STRM BOX"}
+    await d.stop()
+
+
 # --- Zidoo --------------------------------------------------------------------
 
 async def test_zidoo():

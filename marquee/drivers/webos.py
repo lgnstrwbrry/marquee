@@ -227,6 +227,14 @@ class WebOSDriver(Driver):
             raise DriverError(f"LG TV: {e}") from e
         self.update(power="off")
 
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """The TV's HDMI/AV inputs with the names given to them on the TV (only while it's on)."""
+        c = await self._connect(quiet=True)
+        if c is None:
+            raise DriverError("the TV is off or not reachable")
+        devs = await c.get_inputs() or []
+        return [{"code": d["id"], "name": (d.get("label") or d["id"]).strip()} for d in devs if d.get("id")]
+
     async def cmd_set_input(self, input: str) -> None:
         code = self.resolve_input(input)
         await self._call(lambda c: c.set_input(code))

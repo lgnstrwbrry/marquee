@@ -150,6 +150,13 @@ class PJLinkDriver(Driver):
         await self._transact("POWR", "0")
         self.update(power="cooling")
 
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """Inputs this projector actually has (INST)."""
+        kinds = {"1": "RGB", "2": "Video", "3": "Digital", "4": "Storage", "5": "Network", "6": "Internal"}
+        codes = (await self._transact("INST", "?")).split()
+        named = {v: k for k, v in self.input_presets.items()}
+        return [{"code": c, "name": named.get(c) or f"{kinds.get(c[:1], 'Input')} {c[1:]}"} for c in codes]
+
     async def cmd_set_input(self, input: str) -> None:
         await self._transact("INPT", self.resolve_input(input))
         self.update(input=self.input_alias(self.resolve_input(input)))

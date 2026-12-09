@@ -467,3 +467,7 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 .fix-list .fx-go { margin-left: auto; font-size: 13px; color: var(--amber); font-weight: 600; flex: none; }
 #fixModal .modal-card { max-height: 90vh; }
 .remote-acts { display: flex; gap: 8px; flex: none; }
+.row-inline { display: flex; gap: 8px; align-items: center; }
+.row-inline > select { flex: 1; min-width: 0; }
+.ghost.small { padding: 8px 12px; min-width: 0; }
+.input-picker { display: flex; flex-direction: column; gap: 6px; }

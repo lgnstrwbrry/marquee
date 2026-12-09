@@ -22,7 +22,7 @@ class MockDriver(Driver):
     description = "Simulated device (demo/testing)"
     capabilities = frozenset({"power", "input", "volume", "mute", "transport", "navigation", "lighting"})
     options_schema = [{'key': 'warmup', 'label': 'Warm-up (s)', 'type': 'float', 'default': 0}, {'key': 'cooldown', 'label': 'Cool-down (s)', 'type': 'float', 'default': 0}, {'key': 'capabilities', 'label': 'Capabilities', 'type': 'yaml', 'help': 'list, e.g. [power, input]'}, {'key': 'commands', 'label': 'Extra commands', 'type': 'yaml', 'help': 'list of simulated command names'}]
-    input_presets = {}
+    input_presets = {"HDMI 1": "HDMI1", "HDMI 2": "HDMI2", "HDMI 3": "HDMI3"}
     input_help = ''
     setup_help = ''
 

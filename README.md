@@ -122,6 +122,13 @@ activities:
   sends any one of its commands again (handy for IR: a learned code that didn't land), and for IR
   devices you can correct Marquee's guess of whether it's on. `GET /api/activities/{id}/fix` lists what would be resent,
   `POST` it (optionally `{"device": "projector"}`) to do it.
+- **Inputs:** when an activity step switches input, pick it from a list instead of typing a
+  code. The list has the names you gave the device's inputs, the device type's standard inputs
+  and, while the device is on, the names set on the device itself: LG webOS, Integra/Onkyo/Pioneer
+  (from the receiver's input list), Sony Bravia, PJLink projectors (the inputs it actually has) and
+  learned IR codes named like inputs (`input_hdmi1`, `hdmi2`...). Tap ↻ to ask the device again;
+  **Other…** takes any code. Each device's **Controls** in the Devices tab has the same list for
+  switching by hand. API: `GET /api/devices/{id}/inputs`.
 - **Themes:** Marquee (amber), Midnight, Velvet, Emerald, OLED black and Daylight, under
   **Settings → System → Appearance**. Each phone can pick its own; **Use … on every phone** sets
   the default (`server.theme` in the config).

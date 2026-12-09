@@ -303,6 +303,11 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
         code = await ctl.devices.get(device_id).learn_code(float((body or {}).get("timeout", 20)))  # type: ignore[union-attr]
         return {"code": code}
 
+    @app.get("/api/devices/{device_id}/inputs", dependencies=auth)
+    async def device_inputs(device_id: str):
+        """Inputs for pickers: your names, what the device reports (when it's on), the standard list."""
+        return await ctl.devices.get(device_id).input_choices()  # type: ignore[union-attr]
+
     @app.get("/api/devices/{device_id}/apps", dependencies=auth)
     async def device_apps(device_id: str):
         return await ctl.devices.get(device_id).apps()  # type: ignore[union-attr]

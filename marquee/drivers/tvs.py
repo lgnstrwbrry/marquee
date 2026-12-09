@@ -250,6 +250,12 @@ class BraviaDriver(Driver):
         await self._rpc("system", "setPowerStatus", [{"status": False}])
         self.update(power="off")
 
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """External inputs with the labels set on the TV."""
+        res = await self._rpc("avContent", "getCurrentExternalInputsStatus", [], version="1.1") or []
+        return [{"code": i["uri"], "name": (i.get("label") or i.get("title") or i["uri"]).strip()}
+                for i in res if i.get("uri")]
+
     async def cmd_set_input(self, input: str) -> None:
         await self._rpc("avContent", "setPlayContent", [{"uri": self.resolve_input(input)}])
         self.update(input=input)

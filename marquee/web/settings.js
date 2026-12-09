@@ -788,6 +788,62 @@
     return "command";
   }
 
+  // -- input picker
+  // Inputs for a set_input step: your own names for the device's inputs, the names the device
+  // reports (LG, Integra/Onkyo, Sony, PJLink, when it's on) and the driver's standard list.
+  const inputCache = new Map();
+  const inputLabel = (i) => {
+    let t = i.name;
+    if (i.detail && i.detail !== i.name) t += ` · ${i.detail}`;
+    if (i.preset && i.preset !== i.name && i.preset !== i.detail) t += ` (${i.preset})`;
+    return t;
+  };
+  function staticInputs(deviceId) {
+    const dev = cfgDevice(deviceId) || {};
+    const out = Object.entries(dev.inputs || {}).map(([alias, code]) => ({ value: alias, code: String(code), name: alias, source: "config" }));
+    const have = new Set(out.map((i) => i.code.toLowerCase()));
+    for (const [label, code] of Object.entries(driverOf(dev.type).input_presets || {})) {
+      if (!have.has(String(code).toLowerCase())) out.push({ value: String(code), code: String(code), name: label, source: "preset" });
+    }
+    return out;
+  }
+  function inputPicker(deviceId, value, onChange) {
+    const OTHER = "\u0000other";
+    const wrap = h("span", { class: "input-picker" });
+    const note = h("div", { class: "fhelp" });
+    const custom = input("", (x) => onChange(x || undefined), { placeholder: "Input name or code" });
+    const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+    const draw = (list, status) => {
+      // A step may hold your name, the code, or a differently-cased code: match any of them.
+      const match = value ? list.find((i) => same(i.value, value) || same(i.code, value)) : null;
+      const opts = [["", "Choose input…"],
+        ...(value && !match ? [[value, `${value} (current)`]] : []),
+        ...list.map((i) => [i.value, inputLabel(i)]), [OTHER, "Other…"]];
+      const sel = select(opts, match ? match.value : value || "", (x) => {
+        if (x === OTHER) { custom.classList.remove("hidden"); custom.focus(); return; }
+        custom.classList.add("hidden"); value = x; onChange(x || undefined);
+      });
+      custom.classList.add("hidden");
+      const refresh = h("button", { type: "button", class: "ghost small", title: "Ask the device again", onclick: () => fetchInputs(true) }, "↻");
+      note.textContent = status;
+      put(wrap, h("span", { class: "row-inline" }, sel, refresh), custom, note);
+    };
+    async function fetchInputs(force) {
+      if (!deviceId || !(M.S.devices || {})[deviceId]) { draw(staticInputs(deviceId), deviceId ? "Save the device to read its own input names." : ""); return; }
+      if (!force && inputCache.has(deviceId)) { const c = inputCache.get(deviceId); draw(c.inputs, c.status); return; }
+      draw(staticInputs(deviceId), "Asking the device…");
+      try {
+        const r = await api(`/api/devices/${encodeURIComponent(deviceId)}/inputs`);
+        const status = r.live ? "Names as set on the device." : r.error
+          ? "Standard inputs. Turn the device on and tap ↻ to see the names set on it." : "";
+        inputCache.set(deviceId, { inputs: r.inputs, status });
+        draw(r.inputs, status);
+      } catch (e) { draw(staticInputs(deviceId), e.message); }
+    }
+    fetchInputs(false);
+    return wrap;
+  }
+
   function argEditor(step, redraw) {
     const spec = ARG_SPECS[step.command];
     step.args ||= {};
@@ -800,7 +856,7 @@
     return h("div", { class: "args" }, ...spec.map(([k, kind]) => {
       const v = step.args[k];
       let ctl;
-      if (kind === "input") ctl = select([["", "Choose input…"], ...Object.keys(dev.inputs || {}).map((i) => [i, i])], v, (x) => set(k, x));
+      if (kind === "input") ctl = inputPicker(step.device, v, (x) => set(k, x));
       else if (kind.startsWith("number")) ctl = numberInput(v, (x) => set(k, x), { placeholder: kind.endsWith("?") ? "1" : "" });
       else if (kind === "bool") ctl = toggle(v ?? true, (x) => set(k, x));
       else if (["apps", "scenes", "hdmi_outputs"].includes(kind)) {

@@ -407,6 +407,17 @@
     if (open) fresh.querySelector("details").open = true;
     old.replaceWith(fresh);
   }
+  const inputLists = {};      // device id -> [{value, code, label}] once loaded
+  async function loadInputs(id) {
+    if (inputLists[id] && inputLists[id].live) return;
+    try {
+      const r = await api(`/api/devices/${encodeURIComponent(id)}/inputs`);
+      const label = (i) => i.name + (i.detail && i.detail !== i.name ? ` · ${i.detail}` : "");
+      inputLists[id] = r.inputs.map((i) => ({ value: i.value, code: i.code, label: label(i) }));
+      inputLists[id].live = r.live;
+      if (S.devices[id]) renderDevice(S.devices[id]);
+    } catch { /* keep the short list */ }
+  }
   function deviceCard(d) {
     const s = d.state || {};
     const power = s.power || "unknown";
@@ -446,11 +457,15 @@
     if (["navigation", "transport", "touchpad", "volume"].some((c) => (d.capabilities || []).includes(c)))
       powerButtons.unshift(h("button", { class: "pwr-cmd", onclick: () => window.Marquee.remote && window.Marquee.remote.open(d.id) }, "Remote"));
 
+    // Input switcher: your named inputs at first; the full list (standard inputs plus the names
+    // set on the device) loads when Controls is opened.
     let inputSel = null;
-    if (d.inputs && d.inputs.length) {
-      inputSel = h("select", { onchange: (e) => e.target.value && send("set_input", { input: e.target.value }) },
-        h("option", { value: "" }, "Input…"),
-        ...d.inputs.map((i) => h("option", { value: i, selected: s.input === i }, i)));
+    if (d.commands.includes("set_input")) {
+      const list = inputLists[d.id] || (d.inputs || []).map((i) => ({ value: i, code: i, label: i }));
+      const cur = String(s.input ?? "").toLowerCase();
+      inputSel = h("select", { "aria-label": `${d.name} input`, onchange: (e) => e.target.value && send("set_input", { input: e.target.value }) },
+        h("option", { value: "" }, list.length ? "Input…" : "Input… (open to load)"),
+        ...list.map((i) => h("option", { value: i.value, selected: !!cur && (i.value.toLowerCase() === cur || i.code.toLowerCase() === cur) }, i.label)));
     }
     const sync = d.commands.includes("sync_state")
       ? h("button", { onclick: () => send("sync_state", { power: power === "on" ? "off" : "on" }) }, `mark as ${power === "on" ? "off" : "on"}`)
@@ -468,7 +483,8 @@
         }, icon("i-power")) : null,
       ),
       h("div", { class: "chips" }, chips),
-      (powerButtons.length || cmdButtons.length || inputSel || sync) ? h("details", { class: "dev-more" },
+      (powerButtons.length || cmdButtons.length || inputSel || sync) ? h("details", { class: "dev-more",
+        ontoggle: (e) => { if (e.target.open && inputSel) loadInputs(d.id); } },
         h("summary", {}, "Controls"),
         h("div", { class: "cmds" }, ...powerButtons, inputSel, ...cmdButtons, sync,
           d.can_read_state ? h("button", { onclick: () => run(api(`/api/devices/${encodeURIComponent(d.id)}/refresh`, "POST")) }, "↻ refresh") : null),

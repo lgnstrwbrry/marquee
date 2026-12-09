@@ -8,6 +8,8 @@ the UI.
 
 from __future__ import annotations
 
+import asyncio
+
 import inspect
 import json
 import logging
@@ -182,6 +184,41 @@ class Driver:
     def resolve_input(self, name: str) -> str:
         """Friendly input name (``appletv``) -> native code (``SIMPLAY``)."""
         return str(self.inputs.get(name, name))
+
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """Inputs read from the device itself, [{"code", "name"}]: the names you gave them on
+        the device where the protocol has them. Default: none (the presets cover it)."""
+        return []
+
+    async def input_choices(self) -> dict[str, Any]:
+        """Every input to offer in pickers. Merged by native code: your own names from the
+        config first, then what the device reports, then the driver's standard list. ``value``
+        is what a set_input step stores (your name when you have one, else the code)."""
+        by_code: dict[str, dict[str, Any]] = {}
+
+        def add(code: Any, name: str, source: str) -> None:
+            key = str(code).lower()
+            c = by_code.get(key)
+            if c is None:
+                by_code[key] = {"value": str(code), "code": str(code), "name": name, "source": source}
+            elif source == "device" and c["source"] != "device":
+                c["detail"] = name            # the device's own label, next to your name / the preset
+        for alias, code in self.inputs.items():
+            by_code[str(code).lower()] = {"value": alias, "code": str(code), "name": alias, "source": "config"}
+        error, live = None, []
+        try:
+            live = await asyncio.wait_for(self.list_inputs(), 6)
+        except Exception as e:                 # off, asleep, unreachable: the presets still work
+            error = str(e) or type(e).__name__
+        for i in live:
+            add(i["code"], i.get("name") or str(i["code"]), "device")
+        for label, code in self.input_presets.items():
+            key = str(code).lower()
+            if key in by_code:
+                by_code[key].setdefault("preset", label)
+            else:
+                add(code, label, "preset")
+        return {"inputs": list(by_code.values()), "live": bool(live), "error": error}
 
     def input_alias(self, native: Any) -> Any:
         """Native code -> friendly name, when an alias exists."""

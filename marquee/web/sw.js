@@ -1,5 +1,5 @@
 // Cache the app shell so the remote opens instantly; API and WebSocket always go to the network.
-const CACHE = "marquee-v12";
+const CACHE = "marquee-v13";
 const SHELL = ["/", "/style.css", "/app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/apple-touch-icon.png", "/settings.js", "/remote.js", "/theme.js"];
 
 self.addEventListener("install", (e) => {

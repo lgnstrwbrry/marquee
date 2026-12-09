@@ -27,6 +27,8 @@ Config::
 from __future__ import annotations
 
 import asyncio
+import html
+import re
 import struct
 
 from .base import Driver, DriverError
@@ -37,6 +39,21 @@ HEADER = struct.Struct(">4sIIB3x")  # "ISCP", header size, data size, version
 def encode(message: str) -> bytes:
     data = f"!1{message}\r".encode("latin-1")
     return HEADER.pack(b"ISCP", HEADER.size, len(data), 1) + data
+
+
+_SELECTOR = re.compile(r"<selector\b([^>]*)/?>", re.I)
+_ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
+
+
+def parse_selectors(xml: str) -> list[dict[str, str]]:
+    """Inputs from an NRI reply: <selector id="10" value="1" name="Apple TV" .../>.
+    (A regex, not an XML parser: no entity tricks, and odd firmware XML still works.)"""
+    out = []
+    for m in _SELECTOR.finditer(xml or ""):
+        a = dict(_ATTR.findall(m.group(1)))
+        if a.get("id") and a.get("value", "1") != "0":
+            out.append({"code": a["id"].upper(), "name": html.unescape(a.get("name") or a["id"]).strip()})
+    return out
 
 
 async def read_message(reader: asyncio.StreamReader) -> str:
@@ -75,6 +92,7 @@ class IntegraDriver(Driver):
         self._connected = asyncio.Event()
         self._send_lock = asyncio.Lock()
         self._closing = False
+        self._nri: asyncio.Future | None = None
 
     # -- connection --------------------------------------------------------------
 
@@ -140,6 +158,10 @@ class IntegraDriver(Driver):
         cmd, val = msg[:3], msg[3:]
         if val in ("N/A", "QSTN"):
             return
+        if cmd == "NRI":
+            if self._nri is not None and not self._nri.done():
+                self._nri.set_result(val)
+            return
         if cmd == "PWR":
             self.update(power="on" if val == "01" else "off")
         elif cmd == "MVL":
@@ -168,6 +190,16 @@ class IntegraDriver(Driver):
             await self.start()
         for q in ("PWRQSTN", "MVLQSTN", "AMTQSTN", "SLIQSTN", "LMDQSTN", "HDOQSTN"):
             await self.send(q)
+
+    async def list_inputs(self) -> list[dict[str, str]]:
+        """The receiver's own input list (NRI), with the names set on it, enabled inputs only."""
+        self._nri = asyncio.get_running_loop().create_future()
+        try:
+            await self.send("NRIQSTN")
+            xml = await asyncio.wait_for(self._nri, 5)
+        finally:
+            self._nri = None
+        return parse_selectors(xml)
 
     # -- commands ------------------------------------------------------------------
 
