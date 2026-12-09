@@ -42,6 +42,7 @@ On the Apple TV, set **Settings → Remotes and Devices → Control TVs and Rece
 2. Enable WOL in the Zidoo's power settings. Put the LAN MAC in `ZIDOO_MAC`.
 3. Test with `curl http://<ip>:9529/ZidooControlCenter/getModel`, which should return JSON with `"model"`.
 4. If keys are rejected, open **Control Center** on the Zidoo and accept or turn off validation.
+5. For poster art in Now Playing, add your movie folders to the Zidoo's poster wall (Movie Wall) and let it scrape them. Then play a movie and check that the Remote tab shows the poster, that dragging the progress bar jumps, and that the chapter buttons move between chapters.
 5. The config uses `off_mode: standby` so WOL keeps working. A full power-off would stop it from waking.
 
 ## 5. Panasonic DP-UB820

@@ -152,6 +152,7 @@
       nav || tr ? buttonRow(nav, tr) : null,
       vol ? volume(vol) : null,
       !nav && !tr && !vol ? h("div", { class: "empty" }, "Nothing to control here yet: set the activity's Remote devices in Settings, or pick a device above.") : null,
+      act && !dev ? otherMenus(act, nav) : null,
       act && !dev ? quickButtons(act) : null,
     );
     const on = $(".rchip.on");
@@ -195,18 +196,22 @@
       },
     });
     const skip = (cmd) => can(tr, cmd) ? () => { vibrate(); send(tr, cmd); } : null;
+    const chapters = can(tr, "next_chapter") && can(tr, "previous_chapter");
+    const poster = (tr.state || {}).artwork_shape === "poster";
     return h("div", { class: "np" },
       h("div", { class: "np-top" },
-        h("div", { class: "np-art", id: "npArt" }, icon("a-film")),
+        h("div", { class: "np-art" + (poster ? " poster" : ""), id: "npArt" }, icon("a-film")),
         h("div", { class: "np-meta" },
           h("div", { class: "np-title", id: "npTitle" }),
           h("div", { class: "np-sub", id: "npSub" }))),
       h("div", { class: "np-bar" }, range,
         h("div", { class: "np-times" }, h("span", { id: "npPos" }, "--:--"), h("span", { id: "npRem" }, "--:--"))),
-      h("div", { class: "np-ctl" },
+      h("div", { class: "np-ctl" + (chapters ? " with-chapters" : "") },
+        chapters ? h("button", { class: "ibig", "aria-label": "Previous chapter", onclick: skip("previous_chapter") }, icon("i-chprev")) : null,
         h("button", { class: "ibig", "aria-label": "Back 10 seconds", onclick: skip("skip_backward") || (() => send(tr, "rewind")) }, icon("i-back10")),
         h("button", { class: "ibig play", id: "npPlay", "aria-label": "Play/Pause", onclick: () => { vibrate(); send(tr, "play_pause"); } }, icon("i-playpause")),
-        h("button", { class: "ibig", "aria-label": "Forward 10 seconds", onclick: skip("skip_forward") || (() => send(tr, "fast_forward")) }, icon("i-fwd10"))));
+        h("button", { class: "ibig", "aria-label": "Forward 10 seconds", onclick: skip("skip_forward") || (() => send(tr, "fast_forward")) }, icon("i-fwd10")),
+        chapters ? h("button", { class: "ibig", "aria-label": "Next chapter", onclick: skip("next_chapter") }, icon("i-chnext")) : null));
   }
 
   function tick() {
@@ -324,6 +329,8 @@
       nav ? holdable(isATV ? "Menu" : "Back", "i-back", () => send(nav, "back"), can(nav, "top_menu") ? () => send(nav, "top_menu") : null) : null,
       nav ? holdable(isATV ? "TV" : "Home", "i-tvhome", () => send(nav, "home"),
         can(nav, "control_center") ? () => send(nav, "control_center") : null) : null,
+      nav && !isATV && can(nav, "menu") ? holdable("Menu", "i-menu", () => send(nav, "menu"),
+        can(nav, "pop_menu") ? () => send(nav, "pop_menu") : null) : null,
       tr ? holdable("Play/Pause", "i-playpause", () => send(tr, "play_pause")) : null,
       has(nav, "keyboard") ? holdable("Keyboard", "i-kbd", () => openKeyboard(nav)) : null,
       (has(tr, "apps") || has(nav, "apps")) ? holdable("Apps", "i-apps", () => openApps(has(tr, "apps") ? tr : nav)) : null);
@@ -345,6 +352,19 @@
         h("div", { class: "vol-num", id: "volNum" }, "--"),
         h("button", { class: "mute", id: "muteBtn", onclick: () => send(vol, can(vol, "mute_toggle") ? "mute_toggle" : "mute") }, "Mute")),
       rep("volume_up"));
+  }
+
+  // Every device in the running activity that has a Menu key gets one, even when another device
+  // drives the touchpad: e.g. a Zidoo in an activity whose remote is set to the Apple TV.
+  function otherMenus(act, nav) {
+    const ids = [...new Set([...(act.devices || []), ...Object.values(act.controls || {})])];
+    const devs = ids.map((id) => S.devices[id])
+      .filter((d) => d && d !== nav && d.type !== "appletv" && can(d, "menu"));
+    if (!devs.length) return null;
+    return h("div", { class: "quick" }, ...devs.flatMap((d) => [
+      h("button", { onclick: () => { vibrate(); send(d, "menu"); } }, `${d.name} menu`),
+      can(d, "pop_menu") ? h("button", { onclick: () => { vibrate(); send(d, "pop_menu"); } }, `${d.name} pop-up menu`) : null,
+    ].filter(Boolean)));
   }
 
   function quickButtons(act) {

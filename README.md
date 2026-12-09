@@ -169,6 +169,8 @@ The Remote tab follows the iOS Remote app: a **touchpad** (true swipe gestures o
 
 **Which devices it drives.** For a running activity, the remote uses the activity's **Remote** devices (Settings › activity › Volume / Play-pause / Navigation). Any you leave empty are worked out from the devices the activity turns on: the best source (Apple TV, Zidoo, disc player) for the touchpad, playback and Now Playing, and the receiver (or else the TV) for volume.
 
+**Zidoo.** While the Zidoo's built-in player is playing, Now Playing shows the movie or show name, the year (or season and episode) and the **poster** from the Zidoo's own poster wall, with scrubbing, ±10 s and **previous/next chapter** buttons. A file that isn't in the Zidoo's library still shows its file name and progress, just without a poster. Any activity that includes a Zidoo gets its **Menu** button (hold for the disc pop-up menu): on the button row when the Zidoo is the Navigation device, otherwise as a "Zidoo menu" button under the remote.
+
 **Device remote.** A row of chips at the top of the Remote tab lets you control any single device directly, with or without an activity running. The **Remote** button in each device's Controls on the Devices tab opens the same screen.
 
 ## Device setup helpers

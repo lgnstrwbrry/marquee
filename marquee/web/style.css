@@ -471,3 +471,8 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 .row-inline > select { flex: 1; min-width: 0; }
 .ghost.small { padding: 8px 12px; min-width: 0; }
 .input-picker { display: flex; flex-direction: column; gap: 6px; }
+.np-art.poster { width: 76px; height: 114px; }
+.np-ctl.with-chapters { gap: 10px; }
+.np-ctl.with-chapters .ibig { width: 48px; height: 48px; }
+.np-ctl.with-chapters .ibig svg { width: 26px; height: 26px; }
+.np-ctl.with-chapters .ibig.play { width: 60px; height: 60px; }
