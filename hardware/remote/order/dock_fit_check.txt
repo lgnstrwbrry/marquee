@@ -1,0 +1,31 @@
+OK   remote vs dock body
+OK   plug shell vs remote front shell (passes the USB-C opening)
+OK   plug shell vs remote back shell
+OK   plug board vs dock body
+OK   plug board vs sled
+OK   sled vs dock body
+OK   sled vs plate post
+OK   socket board vs dock body
+OK   socket board vs plate
+OK   plate vs dock body
+OK   remote vs plug board and plug housing (only the plug shell may enter)
+OK   button BACK vs dock body (must not be pressed when docked)
+OK   button HOME vs dock body (must not be pressed when docked)
+OK   button PLAY vs dock body (must not be pressed when docked)
+OK   button UP vs dock body (must not be pressed when docked)
+OK   button DOWN vs dock body (must not be pressed when docked)
+OK   button LEFT vs dock body (must not be pressed when docked)
+OK   button RIGHT vs dock body (must not be pressed when docked)
+OK   button OK vs dock body (must not be pressed when docked)
+OK   button VOLDN vs dock body (must not be pressed when docked)
+OK   button MUTE vs dock body (must not be pressed when docked)
+OK   button VOLUP vs dock body (must not be pressed when docked)
+OK   button POWER vs dock body (must not be pressed when docked)
+OK   button C1 vs dock body (must not be pressed when docked)
+OK   button C2 vs dock body (must not be pressed when docked)
+OK   plug insertion with the remote seated = 6.35 mm (full mate 6.65 mm; VBUS/GND make long before)
+OK   bottom-row buttons start 10.0 mm up the remote, cradle front wall reaches 7.8 mm
+OK   back wall left outside the socket-board slot = 0.40 mm
+OK   remote's lowest edge 4.0 mm above the base top
+OK   remote ~87 g, printed dock ~61 g: centre of mass 35.4 mm inside the back edge (remote alone 31.5 mm)
+OK   room for stick-on weights inside the base ~57 cm3 (wheel-balance steel: ~199 g filling under half of it)

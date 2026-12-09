@@ -20,6 +20,7 @@ A 52 × 156 × 20 mm remote: a 2.41" AMOLED touchscreen (Waveshare ESP32-S3-Touc
 | `pcb/export_fab.py` | Gerbers, drill, JLC BOM and CPL |
 | `pcb/marquee_remote.kicad_pcb` | The routed board; opens in KiCad 7 or newer |
 | `cad/shell.py` | Front shell, back shell and 14 caps (STEP + STL) with an interference check |
+| `cad/dock.py`, `cad/render_dock.py` | Charging dock (body, bottom plate, plug sled) with its own fit check against the shell |
 | `cad/concept.py` | The earlier look-and-feel concept (superseded by `shell.py`) |
 | `build_all.sh` | Rebuilds everything from `layout.py` |
 
@@ -102,6 +103,72 @@ instead, because JLC rejects BOM lines that have no placement.
 5. Drop the caps into the front shell (face down), lay the module + PCB in, plug in the battery,
    close the back and fit the five M2 × 14 screws.
 
+## Charging dock
+
+![docked](order/pictures/dock_docked.png)
+
+The remote drops into a cradle that leans it back 15°, onto a USB-C plug that comes up through
+the cradle floor into the remote's own charging port. It needs no change to the remote's PCB or shell.
+The base is 72 × 82 mm and about 54 mm tall, with a USB-C socket on the back for any phone charger.
+
+| | |
+|---|---|
+| ![empty](order/pictures/dock_empty.png) | ![section](order/pictures/dock_section.png) |
+
+**How it works.** Two ready-made Adafruit boards do the electrical part, joined by two wires:
+
+* **Plug: Adafruit 5978** (USB Type C Plug Breakout). It screws to the printed sled, and its top
+  edge butts against the underside of the cradle floor. The plug stands 8.75 mm above the floor,
+  so it goes 6.35 mm into the remote's port (6.65 mm is fully home). The remote's weight and your
+  push land on the cradle floor, not on the plug or the remote's port.
+* **Power in: Adafruit 4090** (USB C Breakout, Downstream). Its 5.1 kΩ resistors on both CC pins
+  make a USB-C charger switch on 5 V. It screws in behind the back wall.
+
+The cradle has 0.45 mm of clearance all round and lines the port up with the plug. The front wall
+stays below the bottom row of buttons, so docking never presses one.
+
+### Order
+* `order/print/dock/dock_body.step`, `dock_plate.step`, `dock_sled.step`: MJF PA12 dyed black is
+  a good match for the back shell. Add them to the same JLC order as the shell to share shipping.
+  They also print at home in PETG; the body needs supports under the top of the base.
+* Adafruit **5978** and **4090** (about $3 each from Adafruit, Digi-Key, Mouser, The Pi Hut).
+* About 15 cm of 26 AWG silicone wire.
+* Screws, all thread-forming for plastic: 4 × M2 × 6 pan head for the boards, 4 × M3 × 8 pan head
+  for the bottom plate.
+* Weight: 150–200 g of stick-on steel wheel-balancing weights (any car parts store). The printed
+  dock alone is only about 60 g.
+* A washable sticky gel pad or two Command strips for the bottom (see the note below).
+
+### Assemble
+1. **Wires.** Solder a 7 cm wire to **VBUS** and one to **GND** on the plug board, from the side
+   with the pin labels (they're the two outer pins of the 5-pin row). Solder the other ends to
+   **VBUS** and **GND** on the socket board, from the side without the receptacle.
+2. **Plug board to sled.** Lay the plug board on the sled's flat face, pin labels facing up (the
+   side with the Adafruit name goes down), and the plug at the sled end that has the shallow pocket. Fix it with two M2 × 6 through the board's two mounting holes.
+3. **Socket board.** Turn the body upside down. Slide the socket board in, receptacle first and
+   facing down, until its edge sits in the slot in the back wall and the receptacle shows through
+   the window. Fix it with two M2 × 6 into the bosses.
+4. **Sled.** Push the sled up the slanted channel, plug first, until the plug pokes through the
+   cradle floor and the board stops against the floor. Run the wires down the gap on the plug board's
+   labelled side.
+5. **Test before closing.** Plug in a charger and check for 5 V between the plug's shell (GND) and
+   VBUS. A USB-C power meter between the charger and the dock works too. Then dock the remote and check
+   that it draws current.
+6. **Weights.** Stick the weights to the top of the bottom plate, along both sides and across the
+   front. Keep them under 6 mm tall and clear of the post in the middle and the back 16 mm, where
+   the socket board sits.
+7. **Close.** Fit the plate so its post goes under the sled. The post holds the sled up against the
+   floor when you push the remote in. Screw it down with four M3 × 8.
+
+**Hold the dock when you lift the remote out, at least at first.** A USB-C plug takes roughly
+8–20 N to pull out (it loosens with use), and even a weighted dock weighs only about 2.5 N.
+A sticky gel pad or Command strips under it let you lift the remote one-handed.
+
+Fit check (`order/dock_fit_check.txt`): 31 checks, 0 problems. It covers the remote vs the cradle,
+the plug through the remote's USB-C opening (against the real front and back shells), the plug
+board, sled, socket board and plate against the body, and all 14 buttons vs the cradle. It also
+checks plug depth, front-wall height, the wall left behind the socket slot and the balance.
+
 ## Check before you order
 
 These are the things the design assumes that I couldn't confirm from datasheets:
@@ -123,6 +190,9 @@ These are the things the design assumes that I couldn't confirm from datasheets:
 `./build_all.sh` regenerates the board, routing, fabrication files, shell and pictures from
 `layout.py`. Freerouting 2.1 sometimes drops a few wires when it saves; `pcb/repair.py` finds and
 routes whatever is left open, and the build stops if DRC still reports an unconnected pad.
+
+The dock is rebuilt from the same `layout.py` and `shell.py`, so a change to the shell is re-checked
+against the dock automatically.
 
 Fit check (`order/fit_check.txt`): 321 checks, 0 problems: shells vs PCB, module and switch
 bodies, every cap vs the shell, every switch body and every other cap, battery vs back shell.
