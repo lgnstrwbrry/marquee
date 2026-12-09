@@ -345,12 +345,40 @@
       run(api(`/api/activities/${encodeURIComponent(act.id)}/fix`, "POST", device ? { device } : {}));
     };
     $("#fixTitle").textContent = `Fix ${act.name}`;
+    const pretty = (c) => c.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
+    // Send one command on its own (forced, so "already on" never swallows it): handy for IR,
+    // where a code can simply not land.
+    const sendOne = async (p, c, btn) => {
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/devices/${encodeURIComponent(p.device)}/commands/${encodeURIComponent(c)}`, "POST", { force: true });
+        toast(r && r.skipped ? `${p.name}: ${pretty(c)} skipped (${r.reason})` : `${p.name}: sent ${pretty(c)}`);
+      } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
+    };
     $("#fixList").replaceChildren(...plan.map((p) => {
       const d = S.devices[p.device] || {};
-      return h("button", { type: "button", onclick: () => go(p.device) },
-        h("span", { class: "fx-ico" }, iconEl(d.icon, "remote")),
-        h("span", {}, h("div", { class: "fx-name" }, p.name), h("div", { class: "fx-steps" }, p.steps.map((x) => x.replace(/^[^:]*:\s*/, "")).join(" · "))),
-        h("span", { class: "fx-go" }, "Resend"));
+      const codes = h("details", { class: "fx-codes" },
+        h("summary", {}, "Send a code…"),
+        h("div", { class: "fx-chips" }, ...(p.commands || []).map((c) => {
+          const b = h("button", { type: "button", class: "rchip" }, pretty(c));
+          b.onclick = () => sendOne(p, c, b);
+          return b;
+        })),
+        p.assumed ? h("p", { class: "fx-note" },
+          `Marquee can't see this device; it thinks it's ${p.power || "off"}. A power toggle flips that guess. `,
+          h("button", { type: "button", class: "linkish", onclick: async () => {
+            try {
+              await api(`/api/devices/${encodeURIComponent(p.device)}/commands/sync_state`, "POST", { power: p.power === "on" ? "off" : "on" });
+              toast(`${p.name} marked ${p.power === "on" ? "off" : "on"} (nothing sent)`);
+              $("#fixModal").classList.add("hidden");
+            } catch (e) { toast(e.message, true); }
+          } }, `It's actually ${p.power === "on" ? "off" : "on"}`)) : null);
+      return h("div", { class: "fx-row" },
+        h("button", { type: "button", class: "fx-main", onclick: () => go(p.device) },
+          h("span", { class: "fx-ico" }, iconEl(d.icon, "remote")),
+          h("span", {}, h("div", { class: "fx-name" }, p.name), h("div", { class: "fx-steps" }, p.steps.map((x) => x.replace(/^[^:]*:\s*/, "")).join(" · ") || "No start step")),
+          h("span", { class: "fx-go" }, p.steps.length ? "Resend" : "")),
+        p.commands && p.commands.length ? codes : null);
     }));
     $("#fixAll").onclick = () => go(null);
     $("#fixModal").classList.remove("hidden");

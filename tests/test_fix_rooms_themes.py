@@ -11,6 +11,7 @@ server: {data_dir: "%s"}
 devices:
   - {id: projector, type: mock, room: Theater, poll_interval: 0}
   - {id: avr, type: mock, room: Theater, poll_interval: 0}
+  - {id: amp, type: mock, room: Theater, poll_interval: 0}
 activities:
   - id: movie
     name: Movie
@@ -20,6 +21,7 @@ activities:
           - {device: avr, command: power_on}
       - {delay: 0.01}
       - {device: avr, command: set_input, args: {input: hdmi1}}
+    controls: {volume: amp}     # the amp is only the volume device: no step turns it on
 """
 
 
@@ -49,6 +51,20 @@ def test_fix_resends_even_when_already_on(client):
     assert not [s for s in r["steps"] if s["status"] == "skipped"]
     r = client.post("/api/activities/movie/fix?wait=true").json()           # everything
     assert sum(s["status"] == "ok" for s in r["steps"]) >= 4
+
+
+def test_fix_covers_a_device_only_used_for_volume(client):
+    plan = {p["device"]: p for p in client.get("/api/activities/movie/fix").json()}
+    assert plan["amp"]["steps"] == ["amp: power on"]          # synthesised: forced power on
+    assert "volume_up" in plan["amp"]["commands"]             # any single code can be sent too
+    client.post("/api/activities/movie/start?wait=true")
+    client.post("/api/devices/amp/commands/power_off")
+    r = client.post("/api/activities/movie/fix?wait=true", json={"device": "amp"}).json()
+    assert [(s["label"], s["status"]) for s in r["steps"]] == [("amp: power on", "ok")]
+    assert client.get("/api/devices/amp").json()["state"]["power"] == "on"
+    # "Resend everything" includes it as well
+    r = client.post("/api/activities/movie/fix?wait=true").json()
+    assert any(s["label"] == "amp: power on" for s in r["steps"])
 
 
 def test_room_icon_and_theme_round_trip(client):

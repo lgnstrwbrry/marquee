@@ -117,7 +117,10 @@ activities:
 - **Fix:** if a device didn't turn on or didn't switch input, tap **Something not right? Fix**
   (also on the remote, and on the progress sheet when a step failed). Pick the device and Marquee
   sends its start commands again, including power on even if it thinks the device is already on;
-  or resend the whole start sequence. `GET /api/activities/{id}/fix` lists what would be resent,
+  or resend the whole start sequence. Devices that are only the activity's volume, playback or navigation device (no step
+  turns them on) are included too, with a forced power on. Under each device, **Send a code…**
+  sends any one of its commands again (handy for IR: a learned code that didn't land), and for IR
+  devices you can correct Marquee's guess of whether it's on. `GET /api/activities/{id}/fix` lists what would be resent,
   `POST` it (optionally `{"device": "projector"}`) to do it.
 - **Themes:** Marquee (amber), Midnight, Velvet, Emerald, OLED black and Daylight, under
   **Settings → System → Appearance**. Each phone can pick its own; **Use … on every phone** sets

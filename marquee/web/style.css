@@ -452,9 +452,14 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
   color: var(--amber); font-weight: 600; }
 .fix-btn + .off-all { margin-top: 10px; }
 .fix-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; }
-.fix-list button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 14px;
-  border: 1px solid var(--line); background: var(--surface-2); }
-.fix-list button:active { border-color: var(--amber); }
+.fx-row { border: 1px solid var(--line); background: var(--surface-2); border-radius: 14px; }
+.fx-main { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; width: 100%; border-radius: 14px; }
+.fx-main:active { background: var(--amber-soft); }
+.fx-codes { padding: 0 14px 10px 62px; }
+.fx-codes summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+.fx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fx-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.linkish { color: var(--amber); text-decoration: underline; font-size: 12px; padding: 0; }
 .fix-list .fx-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--amber); flex: none; }
 .fix-list .fx-ico img { width: 36px; height: 36px; border-radius: 10px; object-fit: cover; }
 .fix-list .fx-name { font-weight: 600; }

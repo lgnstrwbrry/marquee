@@ -37,6 +37,10 @@ def _flatten(steps: list[Step]) -> list[Step]:
     return out
 
 
+def _commands_device(steps: list[Step], device: str) -> bool:
+    return any(st.kind == "command" and st.device == device for st in _flatten(steps))
+
+
 def _forced(steps: list[Step], device: str | None) -> list[Step]:
     """Copy of a start sequence for Fix: commands get force=True (so "already on" isn't
     skipped) and never stop the run. With a device, keep only its commands and waits."""
@@ -281,14 +285,42 @@ class RoomEngine:
     # Like a universal remote's Help button: something didn't turn on or didn't switch input,
     # so send that device's start commands again, without the "it's already on" shortcut.
 
+    def fix_devices(self, act: Activity) -> list[str]:
+        """Every device the activity involves: its start steps and uses, plus the devices
+        picked for its remote (volume, playback, navigation) and its quick buttons, which
+        may not be turned on by any step (an amp chosen only as the volume device)."""
+        seen = dict.fromkeys(act.devices())
+        for d in (act.controls.volume, act.controls.transport, act.controls.navigation, *(b.device for b in act.buttons)):
+            if d:
+                seen.setdefault(d, None)
+        return [d for d in seen if d in self.devices.drivers]
+
+    def _fix_steps(self, act: Activity, device: str | None) -> list[Step]:
+        """What Fix sends: the start commands again (forced), or for a device the start
+        sequence never commands, a forced power on."""
+        steps = _forced(act.start, device)
+        targets = [device] if device else self.fix_devices(act)
+        for d in targets:
+            if d is None or (device is None and d in act.devices() and _commands_device(act.start, d)):
+                continue
+            if not _commands_device(steps, d) and "power_on" in self.devices.drivers[d].commands():
+                steps.append(Step(device=d, command="power_on", args={"force": True}, continue_on_error=True))
+        return steps
+
     def fix_plan(self, act: Activity) -> list[dict[str, Any]]:
-        """Per device: what Fix would resend, in order."""
+        """Per device: what Fix would resend, in order, and every command it has (to send one
+        on its own: a learned IR code, say)."""
         out = []
-        for d in act.devices():
-            steps = _forced(act.start, d)
+        for d in self.fix_devices(act):
+            steps = self._fix_steps(act, d)
             labels = [self._label(st) for st in _flatten(steps) if st.kind in ("command", "wait_for")]
-            if labels:
-                out.append({"device": d, "name": self._name(d), "steps": labels})
+            drv = self.devices.drivers[d]
+            out.append({
+                "device": d, "name": self._name(d), "steps": labels,
+                "commands": [c for c in drv.commands() if c not in ("sync_state", "refresh")],
+                "power": drv.state.get("power"),
+                "assumed": "sync_state" in drv.commands(),     # one-way (IR): Marquee only guesses on/off
+            })
         return out
 
     async def fix(self, act: Activity, device: str | None = None) -> asyncio.Task:
@@ -297,14 +329,17 @@ class RoomEngine:
                 raise ActivityError(f"{act.name} isn't running" + (f" in {self.room}" if self.room else ""))
             if self.busy:
                 raise ActivityError("wait for the current steps to finish")
-            if device is not None and device not in act.devices():
+            if device is not None and device not in self.fix_devices(act):
                 raise ActivityError(f"{act.name} doesn't use '{device}'")
+            if not [st for st in _flatten(self._fix_steps(act, device)) if st.kind == "command"]:
+                raise ActivityError(f"nothing to resend for {self._name(device) if device else act.name}: "
+                                    "send one of its commands instead")
             self._task = asyncio.create_task(self._run_fix(act, device), name=f"fix:{act.id}")
             return self._task
 
     async def _run_fix(self, act: Activity, device: str | None) -> None:
         what = self._name(device) if device else act.name
-        steps = _forced(act.start, device)
+        steps = self._fix_steps(act, device)
         self._begin("fix", act.id)
         self.phase = "fix"
         self.bus.publish("activity_status", **self.snapshot())

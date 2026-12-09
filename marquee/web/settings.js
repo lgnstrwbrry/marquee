@@ -929,7 +929,16 @@
       h("div", { class: "card-form" },
         h("div", { class: "flabel big" }, "Remote"),
         h("div", { class: "row3" },
-          field("Volume", select(deviceOptions(), a.controls.volume, (v) => { a.controls.volume = v || undefined; mark(); })),
+          field("Volume", h("span", {}, select(deviceOptions(), a.controls.volume, (v) => { a.controls.volume = v || undefined; mark(); }),
+            (() => {
+              // An amp picked only for volume is never turned on by this activity: say so.
+              const v = a.controls.volume, ids = new Set();
+              const walk = (steps) => (steps || []).forEach((st) => { if (st.device) ids.add(st.device); walk(st.parallel); });
+              walk(a.start);
+              const dev = (cfg.devices || []).find((d) => d.id === v);
+              return v && !ids.has(v) ? h("div", { class: "banner warn" },
+                `No step turns ${dev ? dev.name || dev.id : v} on. Add a "power on" step for it, or turn it on some other way.`) : null;
+            })())),
           field("Play/pause", select(deviceOptions(), a.controls.transport, (v) => { a.controls.transport = v || undefined; mark(); })),
           field("Navigation", select(deviceOptions(), a.controls.navigation, (v) => { a.controls.navigation = v || undefined; mark(); }))),
         h("div", { class: "flabel" }, "Quick buttons"), buttonsWrap),
