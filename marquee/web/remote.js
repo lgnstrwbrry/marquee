@@ -329,8 +329,8 @@
       nav ? holdable(isATV ? "Menu" : "Back", "i-back", () => send(nav, "back"), can(nav, "top_menu") ? () => send(nav, "top_menu") : null) : null,
       nav ? holdable(isATV ? "TV" : "Home", "i-tvhome", () => send(nav, "home"),
         can(nav, "control_center") ? () => send(nav, "control_center") : null) : null,
-      nav && !isATV && can(nav, "menu") ? holdable("Menu", "i-menu", () => send(nav, "menu"),
-        can(nav, "pop_menu") ? () => send(nav, "pop_menu") : null) : null,
+      nav && !isATV && can(nav, "menu") ? holdable("Menu", "i-menu", () => send(nav, "menu")) : null,
+      nav && !isATV && can(nav, "pop_menu") ? holdable("Pop-up", "i-popup", () => send(nav, "pop_menu")) : null,
       tr ? holdable("Play/Pause", "i-playpause", () => send(tr, "play_pause")) : null,
       has(nav, "keyboard") ? holdable("Keyboard", "i-kbd", () => openKeyboard(nav)) : null,
       (has(tr, "apps") || has(nav, "apps")) ? holdable("Apps", "i-apps", () => openApps(has(tr, "apps") ? tr : nav)) : null);

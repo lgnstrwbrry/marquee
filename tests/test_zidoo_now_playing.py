@@ -13,6 +13,7 @@ class FakeZidoo:
         self.playing = {"status": 1, "path": "/mnt/media/Movies/Dune (2021).mkv", "title": "Dune (2021).mkv",
                         "currentPosition": 600_000, "duration": 9_360_000}
         self.calls: list[tuple[str, dict]] = []
+        self.old_firmware = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path, q = request.url.path, dict(request.url.params)
@@ -34,6 +35,8 @@ class FakeZidoo:
         if path == "/ZidooVideoPlay/seekTo":
             self.playing["currentPosition"] = int(q["positon"])
             return httpx.Response(200, json={"status": 200})
+        if path == "/ZidooVideoPlay/changevideo" and self.old_firmware:
+            return httpx.Response(200, json={"status": 404, "msg": "InvalidURL"})
         if path == "/ZidooVideoPlay/changevideo":
             self.playing["currentPosition"] += 300_000 if q["tag"] == "1" else -300_000
             return httpx.Response(200, json={"status": 200})
@@ -89,3 +92,18 @@ async def test_scrub_skip_and_chapters():
     await d.execute("skip_forward")
     assert d.state["media_position"] == 3610
     assert {"menu", "pop_menu", "next_chapter", "previous_chapter", "set_position"} <= set(d.commands())
+
+
+async def test_chapters_fall_back_to_keys_on_old_firmware():
+    """Issue #12: firmware without changevideo answers "InvalidURL"; use Next/Previous instead."""
+    d, fake = zidoo()
+    fake.old_firmware = True
+    await d.refresh()
+    await d.execute("next_chapter")
+    keys = [q.get("key") for p, q in fake.calls if p.endswith("/sendkey")]
+    assert keys == ["Key.MediaNext"]
+    await d.execute("previous_chapter")
+    keys = [q.get("key") for p, q in fake.calls if p.endswith("/sendkey")]
+    assert keys == ["Key.MediaNext", "Key.MediaPrev"]
+    # the rejected endpoint is tried once, not on every press
+    assert sum(p == "/ZidooVideoPlay/changevideo" for p, _ in fake.calls) == 1

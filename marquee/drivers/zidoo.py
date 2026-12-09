@@ -33,6 +33,10 @@ import httpx
 
 from .base import Driver, DriverError
 
+
+class _Rejected(DriverError):
+    """The Zidoo answered, but said no (e.g. "InvalidURL" for an endpoint its firmware lacks)."""
+
 KEYS = {
     "up": "Key.Up", "down": "Key.Down", "left": "Key.Left", "right": "Key.Right",
     "select": "Key.Ok", "back": "Key.Back", "home": "Key.Home", "menu": "Key.Menu", "info": "Key.Info",
@@ -64,6 +68,7 @@ class ZidooDriver(Driver):
         self._media_path: str | None = None          # file the library lookup below is for
         self._media_info: dict[str, Any] = {}
         self._artwork_cache: tuple[str, bytes, str] | None = None
+        self._chapter_keys = False          # firmware without changevideo: use Next/Previous keys
 
     async def stop(self) -> None:
         await self.client.aclose()
@@ -192,8 +197,20 @@ class ZidooDriver(Driver):
         except ValueError:
             body = None
         if isinstance(body, dict) and body.get("status") not in (None, 200, "200"):
-            raise DriverError(f"Zidoo {path.rsplit('/', 1)[-1]}: {body.get('msg') or body.get('status')}")
+            raise _Rejected(f"Zidoo {path.rsplit('/', 1)[-1]}: {body.get('msg') or body.get('status')}")
         await asyncio.sleep(0.3)
+        await self._play_status()
+
+    async def _chapter(self, tag: int, key: str) -> None:
+        """changevideo (type=1) where the firmware has it; older firmware answers "InvalidURL",
+        so use the player's own Next/Previous keys, which move by chapter during playback."""
+        if not self._chapter_keys:
+            try:
+                return await self._video("/ZidooVideoPlay/changevideo", type=1, tag=tag)
+            except _Rejected:
+                self._chapter_keys = True
+        await self.key(key)
+        await asyncio.sleep(0.4)
         await self._play_status()
 
     def _position_now(self) -> float:
@@ -213,10 +230,10 @@ class ZidooDriver(Driver):
         await self.cmd_set_position(max(0.0, self._position_now() - float(seconds)))
 
     async def cmd_next_chapter(self) -> None:
-        await self._video("/ZidooVideoPlay/changevideo", type=1, tag=1)
+        await self._chapter(1, KEYS["next"])
 
     async def cmd_previous_chapter(self) -> None:
-        await self._video("/ZidooVideoPlay/changevideo", type=1, tag=0)
+        await self._chapter(0, KEYS["previous"])
 
     async def cmd_power_on(self) -> None:
         # Wake-on-LAN is sent by the DeviceManager; wait for the API to come up.
