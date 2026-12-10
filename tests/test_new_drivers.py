@@ -27,11 +27,20 @@ async def wait_until(pred, timeout=3.0):
 # --- JVC (LAN) ------------------------------------------------------------------
 
 class FakeJVC:
-    def __init__(self, password=""):
+    """Behaves like the real thing: one client at a time, PJ_NG if you reconnect too soon,
+    commands on a kept-open connection, password as 16 bytes padded with NULs."""
+
+    def __init__(self, password="", gap=0.5):
         self.password = password
+        self.gap = gap
         self.power = b"0"
         self.input = b"6"
         self.ops: list[bytes] = []
+        self.connections = 0
+        self.refused = 0
+        self.busy = False                 # warming up: take the connection, ignore queries
+        self._active = False
+        self._closed_at = -1e9
 
     async def start(self):
         self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
@@ -42,31 +51,50 @@ class FakeJVC:
         await self.server.wait_closed()
 
     async def handle(self, reader, writer):
-        writer.write(b"PJ_OK")
-        await writer.drain()
-        req = await reader.read(64)
-        expected = b"PJREQ" + (b"_" + self.password.encode() if self.password else b"")
-        if req != expected:
-            writer.write(b"PJNAK")
+        loop = asyncio.get_running_loop()
+        if self._active or loop.time() - self._closed_at < self.gap:
+            self.refused += 1
+            writer.write(b"PJ_NG")
             await writer.drain()
             writer.close()
             return
-        writer.write(b"PJACK")
-        await writer.drain()
-        pkt = await reader.readuntil(b"\n")
-        header, cmd, data = pkt[0], pkt[3:5], pkt[5:-1]
-        writer.write(b"\x06\x89\x01" + cmd + b"\n")
-        if header == 0x3F:
-            value = {b"PW": self.power, b"IP": self.input}.get(cmd, b"0")
-            writer.write(b"\x40\x89\x01" + cmd + value + b"\n")
-        else:
-            self.ops.append(cmd + data)
-            if cmd == b"PW":
-                self.power = b"1" if data == b"1" else b"2"
-            elif cmd == b"IP":
-                self.input = data
-        await writer.drain()
-        writer.close()
+        self._active = True
+        self.connections += 1
+        try:
+            writer.write(b"PJ_OK")
+            await writer.drain()
+            req = await reader.read(64)
+            ok = b"PJREQ" + (b"_" + self.password.encode().ljust(16, b"\0") if self.password else b"")
+            if req != ok:
+                writer.write(b"PJNAK")
+                await writer.drain()
+                return
+            writer.write(b"PJACK")
+            await writer.drain()
+            while True:
+                try:
+                    pkt = await reader.readuntil(b"\n")
+                except (asyncio.IncompleteReadError, ConnectionError):
+                    return
+                header, cmd, data = pkt[0], pkt[3:5], pkt[5:-1]
+                if self.busy and header == 0x3F:
+                    continue                          # says nothing at all
+                writer.write(b"\x06\x89\x01" + cmd + b"\n")
+                if header == 0x3F:
+                    value = {b"PW": self.power, b"IP": self.input}.get(cmd, b"0")
+                    writer.write(b"\x40\x89\x01" + cmd + value + b"\n")
+                else:
+                    self.ops.append(cmd + data)
+                    if cmd == b"PW":
+                        self.power = b"1" if data == b"1" else b"2"
+                    elif cmd == b"IP":
+                        self.input = data
+                await writer.drain()
+        finally:
+            writer.close()
+            self._active = False
+            self._closed_at = loop.time()
+
 
 
 @pytest.mark.parametrize("password", ["", "secret123"])
@@ -88,6 +116,65 @@ async def test_jvc_lan(password):
         assert d.state["power"] == "cooling"
     finally:
         await pj.close()
+
+
+async def test_jvc_poll_shares_one_connection():
+    """Power + input in one handshake; the old driver reconnected at once and got PJ_NG."""
+    pj = FakeJVC()
+    pj.power = b"1"
+    await pj.start()
+    try:
+        d = make("jvc", host="127.0.0.1", port=pj.port)
+        await d.refresh()
+        assert d.state["power"] == "on" and d.state["input"] == "hdmi1" and d.state["online"] is True
+        assert pj.connections == 1 and pj.refused == 0
+        await d.stop()
+    finally:
+        await pj.close()
+
+
+async def test_jvc_retries_when_busy():
+    """A projector that needs longer between connections answers PJ_NG; we back off and get in."""
+    pj = FakeJVC(gap=1.5)
+    await pj.start()
+    try:
+        d = make("jvc", host="127.0.0.1", port=pj.port)
+        await d.refresh()
+        await d._close()                      # as if the keep-open timer ran out
+        await d.refresh()                     # comes back 0 s later: PJ_NG, retry, OK
+        assert pj.refused >= 1 and d.state["online"] is True and d.state["power"] == "off"
+        await d.stop()
+    finally:
+        await pj.close()
+
+
+async def test_jvc_silent_while_warming_stays_online():
+    pj = FakeJVC()
+    await pj.start()
+    try:
+        d = make("jvc", host="127.0.0.1", port=pj.port, timeout=0.4)
+        await d.refresh()
+        await d.execute("power_on")
+        assert d.state["power"] == "warming"
+        pj.busy = True
+        await d._close()
+        await d.refresh()                     # connected, but no answer: keep "warming", stay online
+        assert d.state["online"] is True and d.state["power"] == "warming"
+        await d.stop()
+    finally:
+        await pj.close()
+
+
+async def test_jvc_unreachable_goes_offline_quickly():
+    pj = FakeJVC()
+    await pj.start()
+    port = pj.port
+    await pj.close()                          # nothing listening: refused
+    d = make("jvc", host="127.0.0.1", port=port)
+    t0 = asyncio.get_running_loop().time()
+    with pytest.raises(DriverError, match="cannot connect"):
+        await d.refresh()
+    assert d.state["online"] is False and asyncio.get_running_loop().time() - t0 < 10
 
 
 async def test_jvc_wrong_password():

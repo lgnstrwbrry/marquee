@@ -70,6 +70,8 @@ Marquee's `panasonic_bd` driver speaks the same HTTP protocol as the Home Assist
 - Projector menu: **Function → ECO Mode → Off**, so the LAN port stays up in standby. Then set the network to a static IP or DHCP.
 - Run `python -m marquee.tools jvc-test <ip>`. It should print `{'power': 'off', 'online': True}`.
 - Swap in the commented `type: jvc` block in `config.theater.yaml`. Add `wait_for: {device: projector, key: power, equals: "on", timeout: 120}` to the projector activities if you want them to finish only when the picture is up.
+- **The JVC takes only one network client at a time.** If the JVC app, Home Assistant or another controller also polls it, the projector answers `PJ_NG` (busy) and Marquee has to wait its turn. Marquee retries for a few seconds before calling it offline, but leave only one controller connected for reliable control.
+- Marquee keeps one connection open briefly so a status check needs one handshake, spaces new connections at least 0.75 s apart, and backs off when the projector says it's busy. While the projector is warming up or cooling down it often doesn't answer at all; Marquee keeps the last known state instead of showing it offline.
 - **RS-232** works too, with the same driver and `transport: serial` through an IP-to-serial bridge (19200 8N1, crossover cable).
 
 ## 7. SMSL amplifier (IR through a Broadlink)
