@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marquee"
-version = "0.4.14"
+version = "0.4.15"
 description = "Home theater controller: activities, sequencing and device control over IP, IR/RS-232 bridges and Bluetooth"
 readme = "README.md"
 requires-python = ">=3.11"

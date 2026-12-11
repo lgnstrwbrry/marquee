@@ -45,6 +45,14 @@
       .catch((e) => toast(e.message, true));
   }
 
+  // Press and hold to repeat. Never more than one request in flight (the next goes when the last
+  // one has finished), and the repeat stops on release, cancel, losing the pointer, the app going
+  // to the background, a redraw that removes the button, or after HOLD_MAX_MS as a last resort.
+  const HOLD_DELAY_MS = 450, HOLD_GAP_MS = 120, HOLD_MAX_MS = 8000;
+  let stopHold = () => {};
+  ["pointerup", "pointercancel", "blur"].forEach((ev) => window.addEventListener(ev, () => stopHold(), true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopHold(); });
+
   const CONTROLLABLE = ["navigation", "transport", "touchpad", "volume"];
   const activityLive = () => !!actNow();
 
@@ -94,6 +102,7 @@
   }
 
   function render() {
+    stopHold();
     try { draw(); } catch (e) { showError(e); }
   }
 
@@ -336,17 +345,34 @@
       (has(tr, "apps") || has(nav, "apps")) ? holdable("Apps", "i-apps", () => openApps(has(tr, "apps") ? tr : nav)) : null);
   }
 
+  function repeatButton(attrs, run, content) {
+    const btn = h("button", Object.assign({}, attrs, {
+      onpointerdown: (e) => {
+        e.preventDefault();
+        stopHold();
+        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        let on = true;
+        const started = Date.now();
+        const timer = setTimeout(async () => {
+          while (on && btn.isConnected && Date.now() - started < HOLD_MAX_MS) {
+            await run();
+            await new Promise((res) => setTimeout(res, HOLD_GAP_MS));
+          }
+        }, HOLD_DELAY_MS);
+        stopHold = () => { on = false; clearTimeout(timer); stopHold = () => {}; };
+        vibrate(); run();
+      },
+      onpointerup: () => stopHold(),
+      onpointercancel: () => stopHold(),
+      onlostpointercapture: () => stopHold(),
+    }), content);
+    return btn;
+  }
+
   function volume(vol) {
-    const rep = (action) => {
-      let t1, t2;
-      return h("button", {
-        class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down",
-        onpointerdown: (e) => { e.preventDefault(); vibrate(); send(vol, action); t1 = setTimeout(() => (t2 = setInterval(() => send(vol, action), 180)), 450); },
-        onpointerup: () => { clearTimeout(t1); clearInterval(t2); },
-        onpointerleave: () => { clearTimeout(t1); clearInterval(t2); },
-        onpointercancel: () => { clearTimeout(t1); clearInterval(t2); },
-      }, icon(action === "volume_up" ? "i-plus" : "i-minus"));
-    };
+    const rep = (action) => repeatButton(
+      { class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down" },
+      () => send(vol, action), icon(action === "volume_up" ? "i-plus" : "i-minus"));
     return h("div", { class: "vol" }, rep("volume_down"),
       h("div", { class: "vol-read" },
         h("div", { class: "vol-num", id: "volNum" }, "--"),

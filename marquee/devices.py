@@ -17,6 +17,13 @@ log = logging.getLogger(__name__)
 
 ACTIVE_TRANSITIONS = ("warming", "cooling")
 
+# Key presses from the app that are better dropped than queued: a held volume button or a fast
+# swipe can send them faster than an IR blaster can transmit, and a backlog keeps "pressing"
+# after you let go (and fights the original remote). Activity steps are never dropped.
+DROPPABLE = frozenset({"volume_up", "volume_down", "up", "down", "left", "right", "channel_up", "channel_down"})
+MAX_WAITING = 1           # this many of the same press already waiting for the device: drop new ones
+STALE_AFTER = 1.5         # s; a press that waited longer than this for its turn is dropped
+
 
 class DeviceManager:
     def __init__(self, config: AppConfig, bus: EventBus, data_dir: str | Path | None = None) -> None:
@@ -26,6 +33,7 @@ class DeviceManager:
         self.drivers: dict[str, Driver] = {}
         self.init_errors: dict[str, str] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._waiting: dict[tuple[str, str], int] = {}
         self._pollers: list[asyncio.Task] = []
 
     # -- lifecycle -----------------------------------------------------------
@@ -85,6 +93,30 @@ class DeviceManager:
             fast = driver.state.get("power") in ACTIVE_TRANSITIONS
             await asyncio.sleep(min(interval, 2.0) if fast else interval)
 
+    async def _execute_droppable(self, d: Driver, command: str, args: dict[str, Any]) -> dict[str, Any]:
+        key = (d.id, command)
+        skipped = {"device": d.id, "command": command, "skipped": True}
+        if self._waiting.get(key, 0) >= MAX_WAITING:
+            log.debug("%s.%s dropped: one already waiting", d.id, command)
+            return {**skipped, "reason": "device busy; press dropped"}
+        loop = asyncio.get_running_loop()
+        queued = loop.time()
+        self._waiting[key] = self._waiting.get(key, 0) + 1
+        waiting = True
+        try:
+            async with self._locks[d.id]:
+                self._waiting[key] -= 1
+                waiting = False
+                if loop.time() - queued > STALE_AFTER:
+                    log.debug("%s.%s dropped: waited %.1fs", d.id, command, loop.time() - queued)
+                    return {**skipped, "reason": "waited too long; press dropped"}
+                result = await d.execute(command, **args)
+        finally:
+            if waiting:
+                self._waiting[key] -= 1
+        self.bus.publish("command", device=d.id, command=command, args=args)
+        return {"device": d.id, "command": command, "skipped": False, "result": result}
+
     def get(self, device_id: str) -> Driver:
         try:
             return self.drivers[device_id]
@@ -115,7 +147,10 @@ class DeviceManager:
 
     # -- commands ------------------------------------------------------------
 
-    async def execute(self, device_id: str, command: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def execute(self, device_id: str, command: str, args: dict[str, Any] | None = None,
+                      interactive: bool = False) -> dict[str, Any]:
+        """Run a command. ``interactive`` (a press in the app) lets repeatable presses be dropped
+        rather than queued when the device can't keep up; see DROPPABLE."""
         d = self.get(device_id)
         args = dict(args or {})
         force = bool(args.pop("force", False))
@@ -151,6 +186,8 @@ class DeviceManager:
             except TypeError as e:
                 raise DriverError(f"{device_id}.{command}: bad arguments ({e})") from None
 
+        if interactive and command in DROPPABLE:
+            return await self._execute_droppable(d, command, args)
         async with self._locks[device_id]:
             result = await d.execute(command, **args)
         self.bus.publish("command", device=device_id, command=command, args=args)

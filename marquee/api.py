@@ -288,7 +288,7 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
 
     @app.post("/api/devices/{device_id}/commands/{command}", dependencies=auth)
     async def command(device_id: str, command: str, args: dict[str, Any] | None = Body(default=None)):
-        return await ctl.devices.execute(device_id, command, args or {})  # type: ignore[union-attr]
+        return await ctl.devices.execute(device_id, command, args or {}, interactive=True)  # type: ignore[union-attr]
 
     @app.post("/api/devices/{device_id}/pair/start", dependencies=auth)
     async def pair_start(device_id: str):
@@ -340,7 +340,7 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
             raise HTTPException(400, f"unknown remote action '{action}'")
         if not target:
             raise HTTPException(409, f"activity '{act.id}' has no device for '{action}'")
-        return await ctl.devices.execute(target, action, args or {})  # type: ignore[union-attr]
+        return await ctl.devices.execute(target, action, args or {}, interactive=True)  # type: ignore[union-attr]
 
     # -- admin ----------------------------------------------------------------
 
