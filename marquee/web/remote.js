@@ -428,7 +428,10 @@
     });
     let close;
     const submit = () => {
-      if (live) send(nav, "text_set", { text: input.value }).then(() => send(nav, "select"));
+      clearTimeout(kbTimer);
+      // Just make sure the TV has the final text. No "select" afterwards: the Apple TV keeps focus
+      // on a key of its on-screen keyboard (usually "a"), so select would type that letter.
+      if (live) send(nav, "text_set", { text: input.value });
       else if (can(nav, "text_send")) send(nav, "text_send", { text: input.value });
       close();
     };
