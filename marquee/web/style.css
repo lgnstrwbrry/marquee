@@ -476,3 +476,4 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 .np-ctl.with-chapters .ibig { width: 48px; height: 48px; }
 .np-ctl.with-chapters .ibig svg { width: 26px; height: 26px; }
 .np-ctl.with-chapters .ibig.play { width: 60px; height: 60px; }
+.args-form { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 16px; }

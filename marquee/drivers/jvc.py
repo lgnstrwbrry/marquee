@@ -313,6 +313,13 @@ class JVCDriver(Driver):
         await self._op("IP", self.resolve_input(input))
         self.update(input=self.input_alias(self.resolve_input(input)))
 
+    def arg_choices(self, command: str, arg: str) -> list[str] | None:
+        if command == "picture_mode":
+            return list(PICTURE_MODES)
+        if command == "lens_memory":
+            return [str(i) for i in range(1, 11)]
+        return super().arg_choices(command, arg)
+
     async def cmd_picture_mode(self, mode: str) -> None:
         """film, cinema, natural, hdr10, hlg, thx, user1..user6 (model dependent)"""
         code = PICTURE_MODES.get(mode.lower(), mode)

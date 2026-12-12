@@ -236,6 +236,11 @@ class IntegraDriver(Driver):
     async def cmd_mute_toggle(self) -> None:
         await self.send("AMTTG")
 
+    def arg_choices(self, command: str, arg: str) -> list[str] | None:
+        if command == "hdmi_output":
+            return list(self.hdmi_outputs)
+        return super().arg_choices(command, arg)
+
     async def cmd_hdmi_output(self, output: str) -> None:
         """main / sub / both (codes configurable with ``hdmi_outputs``)."""
         await self.send("HDO" + self.hdmi_outputs.get(output, output))

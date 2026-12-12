@@ -595,3 +595,18 @@ def test_udp_send_works_on_the_servers_event_loop(loop_factory):
         assert runner.run(wake_device(["64:cb:e9:aa:bb:cc"], "127.0.0.1")) > 0  # the full wake path, too
     rx.close()
     assert magic_packet("64:cb:e9:aa:bb:cc")[:6] == b"\xff" * 6
+
+
+def test_command_args_for_value_commands():
+    """Issue #3: the Devices tab asks for what a command needs, with choices where known."""
+    integra = make("integra", host="10.0.0.2")
+    args = integra.describe()["command_args"]
+    assert args["hdmi_output"][0] == {"name": "output", "type": "text", "required": True,
+                                      "choices": ["main", "sub", "both"],
+                                      "help": "main / sub / both (codes configurable with ``hdmi_outputs``)."}
+    assert args["volume_up"] == [{"name": "steps", "type": "int", "required": False, "default": 1}]
+    assert args["mute"][0]["type"] == "bool"
+    assert "power_on" not in args
+    jvc = make("jvc", host="10.0.0.3")
+    assert "hdr10" in jvc.command_args()["picture_mode"][0]["choices"]
+    assert jvc.command_args()["lens_memory"][0]["type"] == "int"

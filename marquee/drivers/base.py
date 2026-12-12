@@ -243,6 +243,41 @@ class Driver:
         std = [c for c in STANDARD_COMMANDS if c in names]
         return std + sorted(c for c in names if c not in std)
 
+    def arg_choices(self, command: str, arg: str) -> list[str] | None:
+        """Values to offer for a command's argument (a picker in the app). None = free entry."""
+        if command == "set_input" and arg == "input":
+            return list(self.inputs) or None
+        return None
+
+    def command_args(self) -> dict[str, list[dict[str, Any]]]:
+        """What each command takes, read from its ``cmd_`` signature, so the app can ask for it:
+        {command: [{name, type: text|int|number|bool, required, default?, choices?, help?}]}."""
+        out: dict[str, list[dict[str, Any]]] = {}
+        for c in self.commands():
+            method = getattr(self, f"cmd_{c}", None)
+            if method is None:
+                continue
+            specs = []
+            for p in inspect.signature(method).parameters.values():
+                if p.name == "force" or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                    continue
+                ann = str(p.annotation if p.annotation is not p.empty else "")
+                kind = ("bool" if "bool" in ann else "int" if "int" in ann
+                        else "number" if "float" in ann else "text")
+                spec: dict[str, Any] = {"name": p.name, "type": kind, "required": p.default is p.empty}
+                if p.default is not p.empty and isinstance(p.default, (str, int, float, bool)):
+                    spec["default"] = p.default
+                choices = self.arg_choices(c, p.name)
+                if choices:
+                    spec["choices"] = [str(x) for x in choices]
+                specs.append(spec)
+            if specs:
+                doc = inspect.getdoc(method)
+                if doc:
+                    specs[0]["help"] = doc.splitlines()[0]
+                out[c] = specs
+        return out
+
     async def execute(self, command: str, /, **args: Any) -> Any:
         method = getattr(self, f"cmd_{command}", None)
         if method is not None:
@@ -290,6 +325,7 @@ class Driver:
             "icon": self.config.icon or _default_icon(self.type_name),
             "capabilities": sorted(self.capabilities),
             "commands": self.commands(),
+            "command_args": self.command_args(),
             "inputs": list(self.inputs),
             "can_read_state": self.can_read_state,
             "supports_pairing": self.supports_pairing,

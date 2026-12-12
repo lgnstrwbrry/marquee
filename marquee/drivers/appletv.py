@@ -366,6 +366,11 @@ class AppleTVDriver(Driver):
         bundle = self.apps_map.get(app, app)
         await self._call(lambda atv: atv.apps.launch_app(bundle))
 
+    def arg_choices(self, command: str, arg: str) -> list[str] | None:
+        if command == "swipe" and arg == "direction":
+            return list(_SWIPES)
+        return super().arg_choices(command, arg)
+
     async def cmd_swipe(self, direction: str, distance: float = 1.0) -> None:
         """Touchpad swipe like the Remote app (distance 0.2-2.0 scales the gesture)."""
         if direction not in _SWIPES:

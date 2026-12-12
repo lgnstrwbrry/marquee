@@ -14,12 +14,6 @@
   const helloListeners = [];
 
   // Argument prompts for commands that need a value.
-  const ARG_PROMPTS = {
-    set_volume: ["level", "Volume level"], brightness: ["level", "Brightness 0–100"],
-    scene: ["scene", "Scene name"], launch_app: ["app", "App name or id"],
-    sound_mode: ["mode", "Sound mode (e.g. MOVIE)"], raw: ["command", "Raw command"],
-    keypress: ["key", "Key name"], color: ["color", "Color #RRGGBB"], color_temp: ["kelvin", "Color temperature (K)"],
-  };
   // set_input has its own picker and sync_state its own button; power_on/off are shown first, explicitly.
   const HIDDEN_CMDS = new Set(["power_on", "power_off", "set_input", "sync_state"]);
 
@@ -332,6 +326,54 @@
     return act ? { act, engine: live[0] } : null;
   }
 
+  // A command's values: a list where the driver knows the choices, a number or text box otherwise.
+  function openArgs(d, command, specs, send) {
+    const pretty = (s) => s.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase()).replace(/\bhdmi\b/gi, "HDMI");
+    $("#argsTitle").textContent = `${d.name}: ${pretty(command)}`;
+    $("#argsHelp").textContent = ((specs[0] && specs[0].help) || "").replace(/`+/g, "");
+    const fields = specs.map((spec) => {
+      let control;
+      if (spec.choices) {
+        control = h("select", {},
+          spec.required ? null : h("option", { value: "" }, "(default)"),
+          ...spec.choices.map((v) => h("option", { value: v, selected: spec.default != null && String(spec.default) === v }, v)));
+      } else if (spec.type === "bool") {
+        control = h("select", {}, h("option", { value: "true", selected: spec.default !== false }, "On"),
+          h("option", { value: "false", selected: spec.default === false }, "Off"));
+      } else {
+        control = h("input", { type: spec.type === "text" ? "text" : "number", step: spec.type === "int" ? "1" : "any",
+          autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+          value: spec.default != null ? String(spec.default) : "", placeholder: spec.required ? "" : "optional" });
+      }
+      return { spec, control, el: h("label", { class: "field" }, h("span", { class: "flabel" }, pretty(spec.name)), control) };
+    });
+    $("#argsForm").replaceChildren(...fields.map((f) => f.el));
+    const submit = () => {
+      const args = {};
+      for (const { spec, control } of fields) {
+        const raw = control.value.trim();
+        if (raw === "") {
+          if (spec.required) { control.focus(); return toast(`${pretty(spec.name)} is needed`, true); }
+          continue;
+        }
+        if (spec.type === "bool") args[spec.name] = raw === "true";
+        else if (spec.type === "int" || spec.type === "number") {
+          const n = Number(raw);
+          if (Number.isNaN(n)) { control.focus(); return toast(`${pretty(spec.name)} must be a number`, true); }
+          args[spec.name] = spec.type === "int" ? Math.round(n) : n;
+        } else args[spec.name] = raw;
+      }
+      $("#argsModal").classList.add("hidden");
+      send(command, args);
+    };
+    $("#argsSend").onclick = submit;
+    $("#argsForm").onsubmit = (e) => { e.preventDefault(); submit(); };
+    $("#argsForm").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } };
+    $("#argsModal").classList.remove("hidden");
+    const first = fields[0] && fields[0].control;
+    if (first && first.tagName === "INPUT") setTimeout(() => first.focus(), 50);
+  }
+
   async function openFix(act) {
     act = act || (fixTarget() || {}).act;
     if (!act) return toast("Nothing is running to fix", true);
@@ -386,6 +428,7 @@
   $("#fixBtn").addEventListener("click", () => openFix());
   $("#sheetFix").addEventListener("click", () => { closeSheet(); openFix(actById(eng(S.sheetRoom).current)); });
   $("#fixClose").addEventListener("click", () => $("#fixModal").classList.add("hidden"));
+  $("#argsClose").addEventListener("click", () => $("#argsModal").classList.add("hidden"));
   $("#fixModal").addEventListener("click", (e) => { if (e.target.id === "fixModal") $("#fixModal").classList.add("hidden"); });
 
   // -- remote (implemented in remote.js)
@@ -441,11 +484,11 @@
     const cmdButtons = d.commands.filter((c) => !HIDDEN_CMDS.has(c)).map((c) =>
       h("button", {
         onclick: () => {
-          const p = ARG_PROMPTS[c];
-          if (!p) return send(c);
-          const v = prompt(p[1]);
-          if (v == null || v === "") return;
-          send(c, { [p[0]]: isNaN(Number(v)) ? v : Number(v) });
+          // Ask for the values a command needs (the server reads them from the driver);
+          // commands with only optional values (volume_up's steps) just send.
+          const specs = (d.command_args || {})[c] || [];
+          if (!specs.some((x) => x.required)) return send(c);
+          openArgs(d, c, specs, send);
         },
       }, c.replace(/_/g, " ")));
 
