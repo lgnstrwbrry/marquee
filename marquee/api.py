@@ -16,9 +16,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .activities import ActivityEngine, ActivityError
-import yaml
 
-from .config import THEMES, AppConfig, ConfigError, substitute_env
+from .config import THEMES, AppConfig, ConfigError, load_yaml, substitute_env
 from .config_store import ConfigStore, VersionConflict
 from .controls import effective_controls
 from .icons import DEFAULT_DEVICE_ICONS, ICON_SET, IconError, IconStore
@@ -74,7 +73,7 @@ class Controller:
         if config is None:
             if self.config_path is None or not self.config_path.exists():
                 raise ConfigError(f"config file not found: {self.config_path}")
-            raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
+            raw = load_yaml(self.config_path.read_text(encoding="utf-8")) or {}
             data_dir = os.environ.get("MARQUEE_DATA_DIR") or (raw.get("server") or {}).get("data_dir") or "data"
             self.store = ConfigStore(self.config_path, data_dir)
             config = self.store.load()

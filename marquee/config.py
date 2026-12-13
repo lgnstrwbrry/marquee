@@ -327,6 +327,24 @@ class AppConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+
+class _Loader(yaml.SafeLoader):
+    """safe_load, except a bare ``on`` / ``off`` / ``yes`` / ``no`` used as a mapping *key* stays a
+    string. YAML 1.1 (PyYAML) would make ``args: {on: true}`` a boolean key, which breaks mute,
+    night mode and other on/off commands; the app writes YAML 1.2, where it's just "on".
+    Values keep their meaning (``on: off`` is still False)."""
+
+    def construct_mapping(self, node, deep=False):
+        if isinstance(node, yaml.MappingNode):
+            for key_node, _ in node.value:
+                if isinstance(key_node, yaml.ScalarNode) and key_node.tag == "tag:yaml.org,2002:bool":
+                    key_node.tag = "tag:yaml.org,2002:str"
+        return super().construct_mapping(node, deep)
+
+
+def load_yaml(text: str):
+    return yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader subclass
+
 def substitute_env(text: str, env: dict[str, str] | None = None) -> str:
     env = os.environ if env is None else env
     missing: list[str] = []
@@ -351,7 +369,7 @@ def substitute_env(text: str, env: dict[str, str] | None = None) -> str:
 
 
 def parse_config(text: str, env: dict[str, str] | None = None) -> AppConfig:
-    raw = yaml.safe_load(substitute_env(text, env)) or {}
+    raw = load_yaml(substitute_env(text, env)) or {}
     try:
         cfg = AppConfig.model_validate(raw)
     except ValidationError as e:

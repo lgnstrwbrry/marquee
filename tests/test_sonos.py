@@ -208,3 +208,27 @@ async def test_unreachable_speaker_goes_offline():
     with pytest.raises(DriverError, match="Sonos at 10.0.0.60"):
         await d.refresh()
     assert d.state["online"] is False
+
+
+def test_on_off_argument_keys_load_from_yaml():
+    """`args: {on: true}` (as the app writes it) must load with an "on" key, not True."""
+    from marquee.config import parse_config
+
+    cfg = parse_config("""
+devices:
+  - {id: ray, type: sonos, host: 10.0.0.60}
+activities:
+  - id: tv
+    name: TV
+    start:
+      - {device: ray, command: mute, args: {on: false}}
+    buttons:
+      - label: Night mode
+        device: ray
+        command: night_mode
+        args:
+          on: true
+""", env={})
+    act = cfg.activities[0]
+    assert act.buttons[0].args == {"on": True}
+    assert act.start[0].args == {"on": False}

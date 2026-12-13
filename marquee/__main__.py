@@ -26,13 +26,13 @@ def main(argv: list[str] | None = None) -> None:
 
     import yaml
 
-    from .config import ConfigError
+    from .config import ConfigError, load_yaml
     from .config_store import ConfigStore
 
     try:
         if not Path(args.config).exists():
             raise ConfigError(f"config file not found: {args.config}")
-        raw = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        raw = load_yaml(Path(args.config).read_text(encoding="utf-8")) or {}
         data_dir = os.environ.get("MARQUEE_DATA_DIR") or (raw.get("server") or {}).get("data_dir") or "data"
         cfg = ConfigStore(args.config, data_dir).load()  # includes secrets saved from the UI
     except (ConfigError, yaml.YAMLError) as e:
