@@ -477,3 +477,8 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 .np-ctl.with-chapters .ibig svg { width: 26px; height: 26px; }
 .np-ctl.with-chapters .ibig.play { width: 60px; height: 60px; }
 .args-form { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 16px; }
+.vol-wrap { display: flex; flex-direction: column; gap: 10px; }
+.vol-slide { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.vol-slider { flex: 1; min-width: 0; height: 32px; accent-color: rgb(var(--accent-rgb)); }
+.vol-slider:disabled { opacity: .4; }
+.vol-end { font-size: 12px; color: var(--muted); min-width: 2.2em; text-align: center; font-variant-numeric: tabular-nums; }

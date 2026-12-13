@@ -82,6 +82,9 @@ class MockDriver(Driver):
             raise DriverError("device is not on")
         self.update(input=input)
 
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": 0, "max": 100, "step": 1}
+
     async def cmd_set_volume(self, level: float) -> None:
         self._record("set_volume", level=level)
         self.update(volume=float(level))

@@ -138,6 +138,9 @@ class DenonDriver(Driver):
         for _ in range(max(1, int(steps))):
             await self.send(cmd)
 
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": 0, "max": self.max_volume, "step": 0.5}
+
     async def cmd_set_volume(self, level: float) -> None:
         level = max(0.0, min(float(level), self.max_volume))
         level = round(level * 2) / 2

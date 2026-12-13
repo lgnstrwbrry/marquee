@@ -243,6 +243,11 @@ class Driver:
         std = [c for c in STANDARD_COMMANDS if c in names]
         return std + sorted(c for c in names if c not in std)
 
+    def volume_range(self) -> dict[str, float] | None:
+        """{min, max, step} for the remote's volume slider, in the units of ``state.volume`` and
+        ``set_volume``. None (the default) when there is no absolute level to set (IR, CEC...)."""
+        return None
+
     def arg_choices(self, command: str, arg: str) -> list[str] | None:
         """Values to offer for a command's argument (a picker in the app). None = free entry."""
         if command == "set_input" and arg == "input":
@@ -326,6 +331,7 @@ class Driver:
             "capabilities": sorted(self.capabilities),
             "commands": self.commands(),
             "command_args": self.command_args(),
+            "volume_range": self.volume_range() if "set_volume" in self.commands() else None,
             "inputs": list(self.inputs),
             "can_read_state": self.can_read_state,
             "supports_pairing": self.supports_pairing,

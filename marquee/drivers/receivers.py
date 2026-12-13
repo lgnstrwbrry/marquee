@@ -58,7 +58,7 @@ class YamahaDriver(Driver):
     async def refresh(self) -> None:
         s = await self._get("getStatus")
         db = (s.get("actual_volume") or {}).get("value")
-        self.update(power="on" if s.get("power") == "on" else "off", volume=s.get("volume"), volume_db=db,
+        self.update(power="on" if s.get("power") == "on" else "off", volume=s.get("volume"), volume_db=db, volume_max=s.get("max_volume"),
                     muted=bool(s.get("mute")), input=self.input_alias(s.get("input")), sound_program=s.get("sound_program"))
 
     async def cmd_power_on(self) -> None:
@@ -78,6 +78,12 @@ class YamahaDriver(Driver):
 
     async def cmd_volume_down(self, steps: int = 1) -> None:
         await self._get("setVolume", volume="down", step=int(steps))
+
+    def volume_range(self) -> dict[str, float] | None:
+        top = float(self.state.get("volume_max") or 161)
+        if self.max_volume is not None:
+            top = min(top, float(self.max_volume))
+        return {"min": 0, "max": top, "step": 1}
 
     async def cmd_set_volume(self, level: int) -> None:
         level = int(level)
@@ -161,6 +167,9 @@ class AnthemDriver(Driver):
     async def cmd_set_input(self, input: str) -> None:
         await self._q(f"{self.z}INP{self.resolve_input(input)}")
         self.update(input=input)
+
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": -80.0, "max": self.max_db, "step": 0.5}
 
     async def cmd_set_volume(self, level: float) -> None:
         db = max(-90.0, min(float(level), self.max_db))
@@ -250,6 +259,9 @@ class NADDriver(Driver):
 
     async def cmd_volume_down(self) -> None:
         self.update(volume=float(await self._q("Volume", "-")))
+
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": -80.0, "max": self.max_db, "step": 0.5}
 
     async def cmd_set_volume(self, level: float) -> None:
         db = min(float(level), self.max_db)

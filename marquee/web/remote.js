@@ -50,6 +50,7 @@
   // to the background, a redraw that removes the button, or after HOLD_MAX_MS as a last resort.
   const HOLD_DELAY_MS = 450, HOLD_GAP_MS = 120, HOLD_MAX_MS = 8000;
   let stopHold = () => {};
+  let volDragging = false;
   ["pointerup", "pointercancel", "blur"].forEach((ev) => window.addEventListener(ev, () => stopHold(), true));
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopHold(); });
 
@@ -151,7 +152,6 @@
     put($("#remote"),
       picker(),
       head,
-      nowPlaying(tr),
       keyboardBanner(nav),
       nav ? h("div", { class: "seg small-seg" },
         ...[["touchpad", "Touchpad"], ["dpad", "Buttons"]].map(([k, l]) => h("button", {
@@ -163,6 +163,7 @@
       !nav && !tr && !vol ? h("div", { class: "empty" }, "Nothing to control here yet: set the activity's Remote devices in Settings, or pick a device above.") : null,
       act && !dev ? otherMenus(act, nav) : null,
       act && !dev ? quickButtons(act) : null,
+      nowPlaying(tr),
     );
     const on = $(".rchip.on");
     if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -179,7 +180,13 @@
     const { tr, vol } = devices();
     // volume
     const vs = (vol && vol.state) || {};
-    const vn = $("#volNum"); if (vn) vn.textContent = vs.volume != null ? String(vs.volume) : "--";
+    const vn = $("#volNum");
+    if (vn && !volDragging) vn.textContent = vs.volume != null ? String(vs.volume) : "--";
+    const sl = $("#volSlider");
+    if (sl && !volDragging) {
+      sl.disabled = vs.volume == null;          // no reading yet: nothing sensible to show
+      if (vs.volume != null) sl.value = String(vs.volume);
+    }
     const mb = $("#muteBtn"); if (mb) { mb.classList.toggle("on", !!vs.muted); mb.textContent = vs.muted ? "Muted" : "Mute"; }
     // now playing
     const st = (tr && tr.state) || {};
@@ -373,11 +380,33 @@
     const rep = (action) => repeatButton(
       { class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down" },
       () => send(vol, action), icon(action === "volume_up" ? "i-plus" : "i-minus"));
-    return h("div", { class: "vol" }, rep("volume_down"),
+    const buttons = h("div", { class: "vol" }, rep("volume_down"),
       h("div", { class: "vol-read" },
         h("div", { class: "vol-num", id: "volNum" }, "--"),
         h("button", { class: "mute", id: "muteBtn", onclick: () => send(vol, can(vol, "mute_toggle") ? "mute_toggle" : "mute") }, "Mute")),
       rep("volume_up"));
+    // A slider where the device takes an absolute level (not IR). The level goes out once, when
+    // you let go, and never past the device's own range (which includes its max_volume limit).
+    const range = vol.volume_range;
+    if (!range || !can(vol, "set_volume")) return buttons;
+    const slider = h("input", {
+      type: "range", class: "vol-slider", id: "volSlider", "aria-label": "Volume",
+      min: String(range.min), max: String(range.max), step: String(range.step || 1),
+    });
+    const fmt = (v) => String(Number(v));
+    slider.addEventListener("input", () => {
+      volDragging = true;
+      const vn = $("#volNum"); if (vn) vn.textContent = fmt(slider.value);
+    });
+    slider.addEventListener("change", () => {
+      volDragging = false;
+      vibrate();
+      send(vol, "set_volume", { level: Number(slider.value) });
+    });
+    ["pointerup", "pointercancel", "blur"].forEach((ev) => slider.addEventListener(ev, () => setTimeout(() => { volDragging = false; }, 0)));
+    return h("div", { class: "vol-wrap" }, buttons,
+      h("div", { class: "vol-slide" },
+        h("span", { class: "vol-end" }, fmt(range.min)), slider, h("span", { class: "vol-end" }, fmt(range.max))));
   }
 
   // Every device in the running activity that has a Menu key gets one, even when another device

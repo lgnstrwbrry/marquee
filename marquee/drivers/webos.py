@@ -246,6 +246,9 @@ class WebOSDriver(Driver):
     async def cmd_volume_down(self) -> None:
         await self._call(lambda c: c.volume_down())
 
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": 0, "max": 100, "step": 1}
+
     async def cmd_set_volume(self, level: int) -> None:
         await self._call(lambda c: c.set_volume(int(level)))
 

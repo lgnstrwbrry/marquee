@@ -266,6 +266,9 @@ class BraviaDriver(Driver):
     async def cmd_volume_down(self) -> None:
         await self._rpc("audio", "setAudioVolume", [{"target": "speaker", "volume": "-1"}])
 
+    def volume_range(self) -> dict[str, float] | None:
+        return {"min": 0, "max": 100, "step": 1}
+
     async def cmd_set_volume(self, level: int) -> None:
         await self._rpc("audio", "setAudioVolume", [{"target": "speaker", "volume": str(int(level))}])
         self.update(volume=int(level))

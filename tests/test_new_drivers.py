@@ -610,3 +610,13 @@ def test_command_args_for_value_commands():
     jvc = make("jvc", host="10.0.0.3")
     assert "hdr10" in jvc.command_args()["picture_mode"][0]["choices"]
     assert jvc.command_args()["lens_memory"][0]["type"] == "int"
+
+
+def test_volume_range_for_the_slider():
+    """Devices that take an absolute level say what range the remote's slider covers."""
+    assert make("integra", host="h", max_volume=60).describe()["volume_range"] == {"min": 0, "max": 60.0, "step": 0.5}
+    assert make("denon", host="h").describe()["volume_range"] == {"min": 0, "max": 98.0, "step": 0.5}
+    assert make("anthem", host="h").describe()["volume_range"]["min"] < 0      # dB scale
+    assert make("sony_bravia", host="h").describe()["volume_range"] == {"min": 0, "max": 100, "step": 1}
+    # IR has no absolute level: no slider
+    assert make("broadlink_ir", host="h").describe()["volume_range"] is None
