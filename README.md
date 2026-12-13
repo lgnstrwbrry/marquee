@@ -34,6 +34,7 @@ marquee --config config.theater-demo.yaml   # your theater's activities, simulat
 | | `yamaha` | Yamaha RX-A / RX-V / CX-A | MusicCast YXC HTTP |
 | | `anthem` | Anthem MRX / AVM / STR | TCP 14999 |
 | | `nad` | NAD T 758/778, M10, C 658… | telnet 23 |
+| **Speakers** | `sonos` | Sonos soundbars and speakers (Ray, Beam, Arc, Era, One, Play:1…): TV input, volume slider, favourites, grouping, now playing | local UPnP 1400 (no cloud) |
 | **Disc players** | `panasonic_bd` | Panasonic UB820/UB9000/UB420, DMP-BDT | HTTP (see note) |
 | | `oppo` | Oppo UDP-203/205, Magnetar, Reavon | TCP 23 |
 | **Media players** | `appletv` | Apple TV (touchpad, keyboard, now playing, apps) | pyatv, in-app pairing |

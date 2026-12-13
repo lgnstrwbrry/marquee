@@ -48,6 +48,7 @@ BUILTIN: dict[str, str] = {
     "androidtv": "marquee.drivers.players:AndroidTVDriver",
     "firetv": "marquee.drivers.players:FireTVDriver",
     "roku": "marquee.drivers.roku:RokuDriver",
+    "sonos": "marquee.drivers.sonos:SonosDriver",
     "appletv": "marquee.drivers.appletv:AppleTVDriver",
     "hue": "marquee.drivers.hue:HueDriver",
     "govee": "marquee.drivers.govee:GoveeDriver",

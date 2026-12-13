@@ -76,6 +76,13 @@ devices:
     host: ${ROKU_IP:-192.168.1.70}
     apps: {netflix: "12", youtube: "837", plex: "13535"}
 
+  # Sonos: a soundbar as a TV's audio (set_input tv), or a speaker playing your Sonos Favorites.
+  - id: sonos_ray
+    name: Sonos Ray
+    type: sonos
+    host: ${SONOS_IP:-192.168.1.60}
+    max_volume: 70
+
   # An IR-only device through a Broadlink RM4. Learn codes with:
   #   python -m marquee.tools broadlink-learn <broadlink-ip>
   - id: console
