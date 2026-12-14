@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 import os
 import secrets
@@ -433,6 +434,34 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
     @app.post("/api/config/reorder", dependencies=auth)
     async def reorder(body: dict[str, Any] = Body(...)):
         return await applied(store().reorder(body.get("section", ""), list(body.get("ids") or []), body.get("version")))
+
+    scan_lock = asyncio.Lock()
+
+    @app.post("/api/discovery/scan", dependencies=auth)
+    async def discovery_scan():
+        """Find devices on the local network (only when asked). Marks the ones already set up."""
+        from . import discovery
+        if scan_lock.locked():
+            raise HTTPException(409, "A scan is already running")
+        async with scan_lock:
+            result = await discovery.scan()
+        cfg = ctl.config
+        by_ip: dict[str, Any] = {}
+        by_mac: dict[str, Any] = {}
+        for dev in (cfg.devices if cfg else []):
+            host = str(getattr(dev, "host", None) or (dev.options or {}).get("host") or "")
+            base = str((dev.options or {}).get("base_url") or "")
+            m = re.search(r"//([^/:]+)", base)
+            for ip in filter(None, (host, m.group(1) if m else "")):
+                by_ip[ip] = dev
+            if dev.wake_on_lan:
+                by_mac[dev.wake_on_lan.upper().replace("-", ":")] = dev
+        for d in result["devices"]:
+            dev = by_ip.get(d["ip"]) or (by_mac.get(d["mac"]) if d["mac"] else None)
+            if dev is not None:
+                d["configured"] = {"id": dev.id, "name": dev.name or dev.id, "type": dev.type,
+                                   "wake_on_lan": dev.wake_on_lan, "same_ip": by_ip.get(d["ip"]) is dev}
+        return result
 
     @app.post("/api/config/devices/test", dependencies=auth)
     async def test_device(body: dict[str, Any] = Body(...)):

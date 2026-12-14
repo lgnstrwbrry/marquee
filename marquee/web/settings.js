@@ -256,7 +256,9 @@
       reorderBtns("devices", i),
       h("span", { class: "chev" }, icon("i-next"))));
     return h("div", {}, h("div", { class: "list" }, ...rows),
-      h("button", { class: "add", onclick: chooseType }, "+ Add device"),
+      h("div", { class: "add-row" },
+        h("button", { class: "add", onclick: () => chooseType() }, "+ Add device"),
+        h("button", { class: "add", onclick: () => openScan(true) }, "Scan network")),
       roomsCard());
   }
 
@@ -597,22 +599,90 @@
   }
 
   // ------------------------------------------------------------------ device editor
-  function chooseType() {
+  // ------------------------------------------------------------------ network scan
+  // Types where a MAC is worth pre-filling as Wake-on-LAN when adding from a scan.
+  const WOL_TYPES = new Set(["webos", "samsung", "sony_bravia", "androidtv", "zidoo", "kodi", "firetv"]);
+  let scanState = null;
+
+  async function openScan(fresh) {
+    editor = { kind: "scan" };
+    if (!scanState || fresh) {
+      scanState = { busy: true };
+      renderScan();
+      try { scanState = { result: await api("/api/discovery/scan", "POST", {}) }; }
+      catch (e) { scanState = { error: e.message }; }
+    }
+    if (editor?.kind === "scan") renderScan();
+  }
+
+  function renderScan() {
+    const back = () => { editor = null; renderSettings(); };
+    const st = scanState || {};
+    const top = header("Scan network", back,
+      st.busy ? h("span") : h("button", { class: "ibtn", "aria-label": "Scan again", onclick: () => openScan(true) }, icon("i-refresh")));
+    if (st.busy) return put(root, top, h("div", { class: "empty" }, "Scanning your network… this takes about 10 seconds."));
+    if (st.error) return put(root, top, h("div", { class: "banner bad" }, st.error));
+    const r = st.result;
+    const nets = r.networks.map((n) => n.address).join(", ") || "your network";
+    const rows = r.devices.map((d) => {
+      const conf = d.configured;
+      const title = (conf && conf.name) || d.name || d.model || d.vendor || d.ip;
+      const sub = [d.ip, d.mac ? d.mac + (d.private_mac ? " (private)" : "") : null, d.vendor,
+        (conf || d.name) && d.model ? d.model : null].filter(Boolean).join(" · ");
+      const prefill = { host: d.ip, name: d.name || d.model || "",
+        wake_on_lan: d.mac && !d.private_mac && WOL_TYPES.has(d.type) ? d.mac : undefined };
+      let action = null;
+      if (conf) {
+        const dev = (cfg.devices || []).find((x) => x.id === conf.id);
+        if (dev && !conf.same_ip) action = h("button", { class: "small", onclick: () => openDevice(dev, null, { host: d.ip }) }, "Update IP");
+        else if (dev && d.mac && !d.private_mac && !conf.wake_on_lan && WOL_TYPES.has(conf.type)) {
+          action = h("button", { class: "small", onclick: () => openDevice(dev, null, { wake_on_lan: d.mac }) }, "Save MAC");
+        }
+      } else {
+        action = h("button", { class: "small", onclick: () => (d.type && driverOf(d.type) ? openDevice(null, d.type, prefill) : chooseType(prefill)) }, "Add");
+      }
+      return h("div", { class: "scan-row" },
+        h("div", { class: "scan-main" },
+          h("div", { class: "lname" }, title),
+          h("div", { class: "lsub" }, sub),
+          h("div", { class: "scan-chips" },
+            d.type ? h("span", { class: "chip" }, d.type) : null,
+            conf ? h("span", { class: "chip ok" }, "In Marquee") : null,
+            ...d.port_labels.map((p) => h("span", { class: "chip dim" }, p)))),
+        action);
+    });
+    put(root, top,
+      h("p", { class: "fhelp" }, `${r.devices.length} devices on ${nets} (${r.seconds} s). Devices that are off or asleep may not show up; scan while they're on.`),
+      rows.length ? h("div", { class: "list" }, ...rows) : h("div", { class: "empty" }, "Nothing found."));
+  }
+
+  function chooseType(prefill) {
     const types = Object.values(schema.drivers).filter((d) => !ALIASES.has(d.type) && d.type !== "mock").sort((a, b) => a.type.localeCompare(b.type));
     editor = { kind: "type" };
     put(root, 
-      header("Add device", () => { editor = null; renderSettings(); }),
+      header("Add device", () => { if (prefill) return openScan(false); editor = null; renderSettings(); }),
       h("div", { class: "list" }, ...types.map((t) => h("div", { class: "lrow" },
         h("span", { class: "lico" }, icon("a-" + devDefaultIcon(t.type))),
-        h("button", { class: "lmain", onclick: () => openDevice(null, t.type) },
+        h("button", { class: "lmain", onclick: () => openDevice(null, t.type, prefill) },
           h("div", { class: "lname" }, t.type), h("div", { class: "lsub" }, t.description)),
         h("span", { class: "chev" }, icon("i-next"))))));
   }
 
-  function openDevice(dev, newType) {
+  /** prefill: values from a network scan (host, name, wake_on_lan) to start from. */
+  function openDevice(dev, newType, prefill) {
     const data = dev ? clone(dev) : { id: "", name: "", type: newType, inputs: {} };
     data.inputs ||= {};
-    editor = { kind: "device", original: dev ? dev.id : null, data, dirty: false, autoId: !dev, test: null, error: null };
+    let dirty = false;
+    if (prefill) {
+      const takesHost = driverOf(data.type)?.options.some((f) => f.key === "host");
+      for (const [k, v] of Object.entries(prefill)) {
+        if (v === undefined || v === "" || (k === "host" && !takesHost)) continue;
+        if (data[k] !== v) { data[k] = v; dirty = true; }
+      }
+      if (!dev && data.name) data.id = slug(data.name);
+    }
+    editor = { kind: "device", original: dev ? dev.id : null, data, dirty: dev ? dirty : false, autoId: !dev, test: null, error: null,
+      fromScan: !!prefill };
     renderEditor();
   }
 
@@ -624,6 +694,7 @@
 
   function leaveEditor() {
     if (editor?.dirty && !confirm("Discard unsaved changes?")) return;
+    if (editor?.fromScan && scanState?.result) return openScan(false);   // back to the scan results
     editor = null; renderSettings();
   }
   M.beforeLeave = () => !editor?.dirty || confirm("Discard unsaved changes?") && ((editor = null), true);
@@ -632,6 +703,7 @@
     if (editor.kind === "device") return renderDeviceEditor();
     if (editor.kind === "activity") return renderActivityEditor();
     if (editor.kind === "type") return chooseType();
+    if (editor.kind === "scan") return renderScan();
   }
 
   function renderDeviceEditor() {

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marquee"
-version = "0.4.20"
+version = "0.4.21"
 description = "Home theater controller: activities, sequencing and device control over IP, IR/RS-232 bridges and Bluetooth"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = [
     "pyyaml>=6.0",
     "httpx>=0.27",
     "ruamel.yaml>=0.18",
+    "netaddr>=1.0",            # MAC -> manufacturer for the network scan (IEEE list, BSD)
     # FastAPI's built-in telemetry calls get_logger() with the pre-1.46 signature and every
     # request fails with a TypeError on opentelemetry-api 1.46.0 (Dec 2026). Lift once FastAPI catches up.
     "opentelemetry-api<1.46",
@@ -29,7 +30,7 @@ lg = ["aiowebostv>=0.6"]
 androidtv = ["androidtvremote2>=0.1"]
 firetv = ["adb-shell[async]>=0.4", "rsa>=4"]
 sonos = ["soco>=0.30"]
-all = ["pyatv>=0.14", "srptools<2", "broadlink>=0.19", "aiowebostv>=0.6", "androidtvremote2>=0.1", "adb-shell[async]>=0.4", "rsa>=4", "soco>=0.30"]
+all = ["pyatv>=0.14", "srptools<2", "broadlink>=0.19", "aiowebostv>=0.6", "androidtvremote2>=0.1", "adb-shell[async]>=0.4", "rsa>=4", "soco>=0.30", "zeroconf>=0.130"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]
