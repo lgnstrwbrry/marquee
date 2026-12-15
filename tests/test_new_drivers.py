@@ -620,3 +620,19 @@ def test_volume_range_for_the_slider():
     assert make("sony_bravia", host="h").describe()["volume_range"] == {"min": 0, "max": 100, "step": 1}
     # IR has no absolute level: no slider
     assert make("broadlink_ir", host="h").describe()["volume_range"] is None
+
+
+
+async def test_roku_refused_keypress_explains_the_setting():
+    """A 403 means "Control by mobile apps" is off or Limited, not that the TV is offline."""
+    import httpx
+
+    d = make("roku", host="10.0.0.9")
+
+    def handler(request):
+        return httpx.Response(403, text="ECP command not allowed in Limited mode")
+    d.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with pytest.raises(DriverError, match="Control by mobile apps") as e:
+        await d.keypress("InputHDMI1")
+    assert "Limited mode" in str(e.value)
+    assert d.state["online"] is True

@@ -1,7 +1,9 @@
 """Roku players and Roku TVs via External Control Protocol (HTTP 8060).
 
-On the Roku, enable Settings > System > Advanced system settings >
-Control by mobile apps > Network access = "Default" or "Permissive".
+On the Roku: Settings > System > Advanced system settings > Control by mobile apps
+must be Enabled, with Network access = "Default" (or "Permissive"). Roku OS 14.1+
+refuses key presses (403) when it's off or set to "Limited", and some updates switched
+TVs to "Limited" on their own.
 
 Config::
 
@@ -38,7 +40,8 @@ class RokuDriver(Driver):
     options_schema = [{'key': 'host', 'label': 'Host / IP', 'type': 'host', 'required': True}, {'key': 'apps', 'label': 'Apps', 'type': 'map', 'help': 'name -> Roku app id (Netflix 12, YouTube 837, Plex 13535)'}]
     input_presets = {'HDMI 1': 'InputHDMI1', 'HDMI 2': 'InputHDMI2', 'HDMI 3': 'InputHDMI3', 'HDMI 4': 'InputHDMI4', 'Antenna': 'InputTuner', 'AV': 'InputAV1'}
     input_help = 'Roku TV inputs only'
-    setup_help = 'Settings > System > Advanced > Control by mobile apps = Default.'
+    setup_help = ('Settings > System > Advanced system settings > Control by mobile apps: Enabled, '
+                  'Network access = Default (not Limited).')
 
 
     def __init__(self, config) -> None:
@@ -53,11 +56,18 @@ class RokuDriver(Driver):
     async def _post(self, path: str) -> None:
         try:
             r = await self.client.post(self.base + path)
-            r.raise_for_status()
         except httpx.HTTPError as e:
             self.update(online=False)
             raise DriverError(f"Roku {path}: {e}") from e
-        self.update(online=True)
+        self.update(online=True)           # it answered, even if it said no
+        if r.status_code in (401, 403):
+            why = r.text.strip()[:120]
+            raise DriverError(
+                f"The Roku refused {path}{f' ({why})' if why else ''}. On the TV: Settings > System > "
+                "Advanced system settings > Control by mobile apps: turn it on and set Network access "
+                "to Default (not Limited).")
+        if r.status_code >= 400:
+            raise DriverError(f"Roku {path}: HTTP {r.status_code}")
 
     async def keypress(self, key: str) -> None:
         await self._post(f"/keypress/{key}")
