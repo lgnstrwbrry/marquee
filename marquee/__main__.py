@@ -34,7 +34,14 @@ def main(argv: list[str] | None = None) -> None:
             raise ConfigError(f"config file not found: {args.config}")
         raw = load_yaml(Path(args.config).read_text(encoding="utf-8")) or {}
         data_dir = os.environ.get("MARQUEE_DATA_DIR") or (raw.get("server") or {}).get("data_dir") or "data"
-        cfg = ConfigStore(args.config, data_dir).load()  # includes secrets saved from the UI
+        store = ConfigStore(args.config, data_dir)
+        cfg = store.load()  # includes secrets saved from the UI
+        try:
+            store.doc()     # the stricter parser Settings uses: catches repeated keys
+        except ConfigError as e:
+            if args.check:
+                raise
+            logging.getLogger("marquee").warning("%s Until then, Settings can't be edited.", e)
     except (ConfigError, yaml.YAMLError) as e:
         print(f"Config error: {e}", file=sys.stderr)
         sys.exit(2)

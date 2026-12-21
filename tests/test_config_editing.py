@@ -177,3 +177,58 @@ def test_editing_can_be_disabled(tmp_path):
     with TestClient(create_app(cfg)) as c:
         assert c.get("/api/info").json()["config_editing"] is False
         assert c.get("/api/config").status_code == 403
+
+
+DUP = """server:
+  data_dir: a
+  data_dir: b
+devices: []
+activities: []
+"""
+
+
+def test_repeated_key_is_explained_and_can_be_fixed(tmp_path):
+    """Issue #4: Marquee starts, Settings says which key and line, and saving a fixed file works."""
+    from fastapi.testclient import TestClient
+
+    from marquee.api import create_app
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(DUP.replace(" b", f" {tmp_path}"))
+    with TestClient(create_app(cfg)) as c:
+        r = c.get("/api/config")
+        assert r.status_code == 422 and "'data_dir' twice" in r.json()["detail"] and "line 3" in r.json()["detail"]
+        raw = c.get("/api/config/raw").json()
+        assert c.put("/api/config/raw", json=raw).status_code == 422
+        fixed = raw["text"].replace("  data_dir: a\n", "")
+        assert c.put("/api/config/raw", json={"text": fixed, "version": raw["version"]}).status_code == 200
+        assert c.get("/api/config").status_code == 200
+
+
+def test_check_reports_a_repeated_key(tmp_path, capsys):
+    import pytest
+
+    from marquee.__main__ import main
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(DUP)
+    with pytest.raises(SystemExit) as e:
+        main(["--config", str(cfg), "--check"])
+    assert e.value.code == 2 and "'data_dir' twice" in capsys.readouterr().err
+
+
+async def test_a_value_the_driver_cannot_use_is_a_clear_error():
+    import pytest
+
+    from marquee.config import parse_config
+    from marquee.devices import DeviceManager
+    from marquee.drivers.base import DriverError
+    from marquee.events import EventBus
+
+    dm = DeviceManager(parse_config("devices: [{id: avr, type: mock, name: Amp}]", env={}), EventBus())
+    await dm.start()
+    try:
+        with pytest.raises(DriverError, match="Amp: set volume"):
+            await dm.execute("avr", "set_volume", {"level": "loud"})
+    finally:
+        await dm.stop()

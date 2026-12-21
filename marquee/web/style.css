@@ -202,7 +202,7 @@ main { padding: 4px 16px calc(var(--tab-h) + var(--safe-b) + 24px); max-width: 9
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tab-h) + var(--safe-b) + 14px); z-index: 30;
   transform: translate(-50%, 20px); opacity: 0; transition: all .2s; pointer-events: none;
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; max-width: 90vw;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; width: max-content; max-width: 90vw;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--red); }
@@ -428,9 +428,9 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 [data-theme="daylight"] {
   color-scheme: light;
   --bg: #f3efe9; --surface: #ffffff; --surface-2: #ebe5dc; --line: #d9d0c3; --text: #1f1a15; --muted: #6f6357;
-  --amber: #b56d00; --accent-rgb: 181, 109, 0; --on-accent: #ffffff; --glow: #f8dcae;
+  --amber: #955800; --accent-rgb: 149, 88, 0; --on-accent: #ffffff; --glow: #f8dcae;
   --bg-rgb: 243, 239, 233; --surface-rgb: 255, 255, 255; --card-hi: #fbf6ee; --tile-a: #f1e6d6; --tile-b: #e5dccf;
-  --red: #c8372d; --green: #2f8a4c; --blue: #2f6fd0; --bad-text: #b0281f;
+  --red: #c8372d; --green: #23703b; --blue: #2f6fd0; --bad-text: #b0281f;
 }
 [data-theme="daylight"] .card .ico, [data-theme="daylight"] .tabs { box-shadow: none; }
 
@@ -490,3 +490,19 @@ code.tok { display: block; margin-top: 6px; padding: 8px; background: var(--bg);
 .chip.ok { color: var(--green, #3fb950); }
 .chip.dim { opacity: .75; }
 .scan-row .small { flex: none; }
+
+/* Easier to hit, and small layout fixes */
+.mute { padding: 8px 16px; margin: -2px 0 -6px; }
+.dev-more { margin-top: 2px; }
+.dev-more summary { padding: 9px 0; margin-bottom: -8px; }
+.dev-more .cmds { margin-top: 12px; }
+.log li { grid-template-columns: max-content 1fr; }
+.log time { white-space: nowrap; }
+.step-opts[open] > * + * { margin-top: 10px; }
+.icon-pick img { pointer-events: none; }
+.icon-pick.on { box-shadow: 0 0 0 2px var(--amber); }
+button:focus-visible, summary:focus-visible, .touchpad:focus-visible, .switch input:focus-visible + .slider { outline: 2px solid var(--amber); outline-offset: 2px; }
+.switch { position: relative; }
+.switch input { display: block; position: absolute; opacity: 0; width: 44px; height: 26px; margin: 0; }
+@media (max-width: 350px) { .top { gap: 8px; } .room-pill { max-width: 48%; } .now { flex-basis: 38%; } }
+@media (min-width: 720px) { .fix-btn { max-width: 360px; } }

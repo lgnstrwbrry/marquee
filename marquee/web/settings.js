@@ -213,9 +213,11 @@
           h("div", { class: "icons" }, ...list.map((ic) => tile(ic.name, icon("a-" + ic.name), ic.label))))),
         h("div", { class: "igroup" }, h("div", { class: "fhelp" }, "Your images"),
           h("div", { class: "icons" },
-            ...custom.map((c) => tile(c.icon, h("img", { src: c.url, alt: "" }), "Your image",
-              h("span", { class: "idel", title: "Delete image", onclick: (e) => { e.stopPropagation(); del(c); } }, "×"))),
-            upload())));
+            ...custom.map((c) => tile(c.icon, h("img", { src: c.url, alt: "" }), "Your image")),
+            upload()),
+          // Its own button, away from the picture: a × on the corner got taps meant to pick it.
+          custom.some((c) => c.icon === current) ? h("button", { type: "button", class: "link danger",
+            onclick: () => del(custom.find((c) => c.icon === current)) }, "Delete this image") : null));
     }
     draw();
     api("/api/icons").then((list) => { custom = list; draw(); }).catch(() => {});
@@ -235,7 +237,9 @@
   function renderSettings() {
     if (!cfg) {
       put(root, h("div", { class: "empty" }, "Loading settings…"));
-      load().then(renderSettings).catch((e) => put(root, h("div", { class: "empty" }, e.message)));
+      load().then(renderSettings).catch((e) => put(root,
+        // Settings can't be built from a broken file: say why, and open the file so it can be fixed here.
+        h("div", { class: "banner bad" }, e.message), advancedPanel()));
       return;
     }
     if (editor) return renderEditor();
@@ -318,7 +322,7 @@
     });
     const nm = h("input", { placeholder: "NAME", autocapitalize: "characters" });
     const val = h("input", { type: "password", placeholder: "value", autocomplete: "new-password" });
-    return h("div", {},
+    return h("div", { class: "stack" },
       h("p", { class: "fhelp" }, "Secrets live in the data folder (file mode 600), never in config.yaml. Reference them in device settings as ${NAME}. Password fields in device settings are stored here automatically."),
       h("div", { class: "list pad" }, ...(rows.length ? rows : [h("div", { class: "lsub" }, "No secrets yet.")])),
       h("div", { class: "card-form" }, h("div", { class: "flabel" }, "Add a secret"),

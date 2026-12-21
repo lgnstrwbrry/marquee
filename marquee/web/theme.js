@@ -8,7 +8,7 @@
     velvet: { label: "Velvet", bg: "#0d0506", surface: "#180a0d", accent: "#d9b45a", glow: "#3a0d16" },
     emerald: { label: "Emerald", bg: "#050f0b", surface: "#0c1813", accent: "#3ecf8e", glow: "#0b2c1f" },
     oled: { label: "OLED black", bg: "#000000", surface: "#0b0b0b", accent: "#f2f2f2", glow: "#000000" },
-    daylight: { label: "Daylight", bg: "#f3efe9", surface: "#ffffff", accent: "#b56d00", glow: "#f8dcae" },
+    daylight: { label: "Daylight", bg: "#f3efe9", surface: "#ffffff", accent: "#955800", glow: "#f8dcae" },
   };
   const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const set = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } };

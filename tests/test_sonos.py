@@ -205,7 +205,7 @@ async def test_unreachable_speaker_goes_offline():
         raise OSError("No route to host")
 
     sp.get_current_transport_info = boom
-    with pytest.raises(DriverError, match="Sonos at 10.0.0.60"):
+    with pytest.raises(DriverError, match="Can't reach Sonos at 10.0.0.60"):
         await d.refresh()
     assert d.state["online"] is False
 

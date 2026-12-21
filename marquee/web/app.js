@@ -10,7 +10,7 @@
               title: "Marquee", sheetPinned: false };
   Object.defineProperty(S, "engine", { get: () => eng(S.room === ALL ? S.sheetRoom : S.room), set: (v) => setEng(v.room ?? S.room, v) });
   let token = safeGet("marquee.token");
-  let ws = null, wsBackoff = 1000, sheetTimer = null;
+  let ws = null, wsBackoff = 1000, wsTimer = null, sheetTimer = null, hiddenAt = 0;
   const helloListeners = [];
 
   // Argument prompts for commands that need a value.
@@ -64,7 +64,9 @@
   async function api(path, method = "GET", body) {
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
-    const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try { r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+    catch { throw new Error("Can't reach Marquee. Check your Wi-Fi and that the Pi is on."); }
     if (r.status === 401) { askToken(); throw new Error("Authentication required"); }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.detail || r.statusText);
@@ -87,6 +89,7 @@
 
   // ---------------------------------------------------------------- websocket
   function connect() {
+    clearTimeout(wsTimer);
     if (ws) { ws.onclose = null; ws.close(); }
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws${token ? "?token=" + encodeURIComponent(token) : ""}`);
@@ -95,10 +98,20 @@
     ws.onclose = (e) => {
       setConn(false);
       if (e.code === 4401) { askToken(); return; }
-      setTimeout(connect, wsBackoff);
+      wsTimer = setTimeout(connect, wsBackoff);
       wsBackoff = Math.min(wsBackoff * 2, 15000);
     };
   }
+  // Phones suspend the page when locked: the connection may be gone, or look open but be dead.
+  // Reconnect as soon as the app is back instead of waiting out the retry delay.
+  function wake() {
+    if (!ws) return;                                   // not started yet, or waiting for a token
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (ws.readyState > 1 || away > 15000) { wsBackoff = 1000; connect(); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenAt = Date.now(); else wake(); });
+  window.addEventListener("online", () => { hiddenAt = 1; wake(); });
   function setConn(ok) {
     $("#conn").className = "dot" + (ok ? " ok" : "");
     $("#conn").title = ok ? "Connected" : "Disconnected";
@@ -168,7 +181,9 @@
   }
 
   function pickInitialRoom() {
-    const fromUrl = new URLSearchParams(location.search).get("room");
+    // The link's room applies once, when the page opens, not again after every reconnect.
+    const fromUrl = pickInitialRoom.done ? null : new URLSearchParams(location.search).get("room");
+    pickInitialRoom.done = true;
     if (fromUrl != null) safeSet("marquee.room", fromUrl === "all" ? ALL : fromUrl);
     const saved = safeGet("marquee.room");
     if (!roomsOn()) { S.room = ""; }
@@ -249,24 +264,36 @@
     const e = eng(room);
     S.sheetPinned = true; S.sheetRoom = room;
     if (e.current === a.id && e.status === "starting") { openSheet(); renderSheet(); return; }
+    // Already on: go to its remote. Starting it again would resend everything, including the
+    // start volume. (Fix > Resend everything does that on purpose.)
+    if (e.current === a.id && e.status === "active" && window.Marquee.remote) { S.sheetPinned = false; window.Marquee.remote.open(null); return; }
+    const before = { ...e };
     setEng(room, { current: a.id, status: "starting", phase: "start", steps: [], error: null });
     openSheet(); renderSheet(); renderActivities(); renderHeader();
-    run(api(`/api/activities/${encodeURIComponent(a.id)}/start`, "POST"));
+    attempt(room, before, api(`/api/activities/${encodeURIComponent(a.id)}/start`, "POST"));
+  }
+  /** The screen shows "Starting…" straight away; if the request never got through, put it back. */
+  function attempt(room, before, request) {
+    request.catch((err) => {
+      setEng(room, before); closeSheet(); renderActivities(); renderHeader(); renderRemote();
+      toast(err.message, true, 5000);
+    });
   }
 
   const q = (room) => "?room=" + encodeURIComponent(room);
   $("#offBtn").addEventListener("click", () => {
     S.sheetPinned = true;
     if (S.room === ALL || !roomsOn() && !eng("").current) {
+      const was = { ...eng(ALL) };
       S.sheetRoom = ALL; setEng(ALL, { steps: [], status: "stopping", phase: "all_off" });
       openSheet(); renderSheet();
-      return run(api("/api/all-off", "POST"));
+      return attempt(ALL, was, api("/api/all-off", "POST"));
     }
-    const room = S.room, e = eng(room);
+    const room = S.room, e = eng(room), before = { ...e };
     S.sheetRoom = room;
     setEng(room, { steps: [], status: "stopping" });
     openSheet(); renderSheet();
-    run(api((e.current ? "/api/activity/stop" : "/api/all-off") + q(room), "POST"));
+    attempt(room, before, api((e.current ? "/api/activity/stop" : "/api/all-off") + q(room), "POST"));
   });
 
   // -- progress sheet
@@ -382,9 +409,10 @@
     const go = (device) => {
       $("#fixModal").classList.add("hidden");
       S.sheetPinned = true; S.sheetRoom = act.room || "";
+      const before = { ...eng(S.sheetRoom) };
       setEng(S.sheetRoom, { steps: [], phase: "fix" });
       openSheet(); renderSheet();
-      run(api(`/api/activities/${encodeURIComponent(act.id)}/fix`, "POST", device ? { device } : {}));
+      attempt(S.sheetRoom, before, api(`/api/activities/${encodeURIComponent(act.id)}/fix`, "POST", device ? { device } : {}));
     };
     $("#fixTitle").textContent = `Fix ${act.name}`;
     const pretty = (c) => c.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
@@ -429,7 +457,15 @@
   $("#sheetFix").addEventListener("click", () => { closeSheet(); openFix(actById(eng(S.sheetRoom).current)); });
   $("#fixClose").addEventListener("click", () => $("#fixModal").classList.add("hidden"));
   $("#argsClose").addEventListener("click", () => $("#argsModal").classList.add("hidden"));
-  $("#fixModal").addEventListener("click", (e) => { if (e.target.id === "fixModal") $("#fixModal").classList.add("hidden"); });
+  ["fixModal", "argsModal"].forEach((id) => $("#" + id).addEventListener("click", (e) => { if (e.target.id === id) e.target.classList.add("hidden"); }));
+  // Escape closes whatever is on top (except the token prompt, which is needed to go on).
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const modal = [...document.querySelectorAll(".modal:not(.hidden)")].pop();
+    if (modal) { if (modal.id !== "tokenModal") modal.classList.add("hidden"); return; }
+    const sheet = document.querySelector(".msheet-wrap.open");
+    if (sheet) sheet.click(); else if ($("#sheetWrap").classList.contains("open")) closeSheet();
+  });
 
   // -- remote (implemented in remote.js)
   function renderRemote() { window.Marquee.remote && window.Marquee.remote.render(); }
@@ -445,8 +481,15 @@
   function renderDevice(d) {
     const old = document.getElementById("dev-" + d.id);
     if (!old) return;                       // not shown in this room
-    const open = old.querySelector("details")?.open;
     const fresh = deviceCard(d);
+    if (fresh._html === old._html) return;  // nothing visible changed (e.g. only the play position)
+    // Don't pull a list out from under a finger: redraw once the open list is done with.
+    const busy = document.activeElement;
+    if (busy && busy.tagName === "SELECT" && old.contains(busy)) {
+      if (!old._waiting) { old._waiting = true; busy.addEventListener("blur", () => setTimeout(() => { old._waiting = false; renderDevice(d); }), { once: true }); }
+      return;
+    }
+    const open = old.querySelector("details")?.open;
     if (open) fresh.querySelector("details").open = true;
     old.replaceWith(fresh);
   }
@@ -514,7 +557,7 @@
       ? h("button", { onclick: () => send("sync_state", { power: power === "on" ? "off" : "on" }) }, `mark as ${power === "on" ? "off" : "on"}`)
       : null;
 
-    return h("div", { class: "dev", id: "dev-" + d.id },
+    const card = h("div", { class: "dev", id: "dev-" + d.id },
       h("div", { class: "dev-top" },
         h("div", { class: "dev-ico" }, iconEl(d.icon, "remote")),
         h("div", { class: "dev-main" },
@@ -533,6 +576,8 @@
           d.can_read_state ? h("button", { onclick: () => run(api(`/api/devices/${encodeURIComponent(d.id)}/refresh`, "POST")) }, "↻ refresh") : null),
       ) : null,
     );
+    card._html = card.innerHTML;
+    return card;
   }
 
   // -- log

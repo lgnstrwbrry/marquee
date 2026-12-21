@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
+from ruamel.yaml.constructor import DuplicateKeyError
+from ruamel.yaml.error import YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
@@ -82,6 +84,20 @@ def _yaml() -> YAML:
     y.indent(mapping=2, sequence=4, offset=2)
     y.width = 140
     return y
+
+
+def _load(text: str) -> Any:
+    """Parse for editing, with problems in plain words. A repeated key is worth its own message:
+    Marquee itself starts (the last one wins), but the file can't be edited safely."""
+    try:
+        return _yaml().load(text)
+    except DuplicateKeyError as e:
+        m = re.search(r'duplicate key "([^"]*)"', str(e.problem or ""))
+        line = f" (line {e.problem_mark.line + 1})" if e.problem_mark else ""
+        raise ConfigError(f"config.yaml has '{m.group(1) if m else 'a key'}' twice in the same section{line}. "
+                          "Delete one of them, then save the file.") from e
+    except YAMLError as e:
+        raise ConfigError(f"YAML syntax error: {e}") from e
 
 
 def to_plain(node: Any) -> Any:
@@ -205,7 +221,7 @@ class ConfigStore:
         return parse_config(self.text(), self.env())
 
     def doc(self, text: str | None = None) -> CommentedMap:
-        doc = _yaml().load(text if text is not None else self.text()) or CommentedMap()
+        doc = _load(text if text is not None else self.text()) or CommentedMap()
         doc.setdefault("devices", CommentedSeq())
         doc.setdefault("activities", CommentedSeq())
         return doc
@@ -276,10 +292,7 @@ class ConfigStore:
         return self._commit(p.read_text(encoding="utf-8"), version)
 
     def put_raw(self, text: str, version: str | None) -> str:
-        try:
-            _yaml().load(text)
-        except Exception as e:
-            raise ConfigError(f"YAML syntax error: {e}") from e
+        _load(text)
         return self._commit(text, version)
 
     # -- secrets ---------------------------------------------------------------

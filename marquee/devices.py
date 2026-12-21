@@ -189,6 +189,10 @@ class DeviceManager:
         if interactive and command in DROPPABLE:
             return await self._execute_droppable(d, command, args)
         async with self._locks[device_id]:
-            result = await d.execute(command, **args)
+            try:
+                result = await d.execute(command, **args)
+            except ValueError as e:          # a value the driver can't use, e.g. a word for a volume
+                log.debug("%s.%s failed", device_id, command, exc_info=e)
+                raise DriverError(f"{d.name}: {command.replace('_', ' ')}: {e}") from e
         self.bus.publish("command", device=device_id, command=command, args=args)
         return {"device": device_id, "command": command, "skipped": False, "result": result}

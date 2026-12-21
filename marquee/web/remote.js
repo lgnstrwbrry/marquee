@@ -30,6 +30,8 @@
   }
   const actNow = () => { const e = liveEngine(); return e ? S.activities.find((a) => a.id === e.current) : null; };
   const has = (dev, cap) => !!dev && (dev.capabilities || []).includes(cap);
+  // Something a touchpad or arrows can drive (a speaker with only play/pause isn't).
+  const steerable = (dev) => (dev && (has(dev, "navigation") || has(dev, "touchpad") || can(dev, "up")) ? dev : null);
   const can = (dev, cmd) => !!dev && (dev.commands || []).includes(cmd);
   const fmt = (t) => {
     if (t == null || isNaN(t)) return "--:--";
@@ -69,10 +71,10 @@
     if (d) {
       const drives = ["navigation", "transport", "touchpad"].some((k) => has(d, k));
       const receiver = controllable().find((x) => has(x, "volume") && has(x, "input") && !has(x, "navigation"));
-      return { act: a, dev: d, nav: drives ? d : null, tr: drives ? d : null,
+      return { act: a, dev: d, nav: steerable(d), tr: drives ? d : null,
                vol: has(d, "volume") ? d : (avol || receiver || null) };
     }
-    return { act: a, dev: null, nav: S.devices[c.navigation], tr: S.devices[c.transport], vol: avol };
+    return { act: a, dev: null, nav: steerable(S.devices[c.navigation]), tr: S.devices[c.transport], vol: avol };
   }
 
   function live() {
@@ -193,7 +195,12 @@
     if ($("#npTitle")) {
       $("#npTitle").textContent = st.media_title || "";
       $("#npSub").textContent = [st.media_subtitle, st.media_app].filter(Boolean).join(" · ");
-      $("#npPlay").classList.toggle("playing", st.media_state === "playing");
+      const playing = st.media_state === "playing", pb = $("#npPlay");
+      if (pb.dataset.playing !== String(playing)) {
+        pb.dataset.playing = String(playing);
+        pb.setAttribute("aria-label", playing ? "Pause" : "Play");
+        put(pb, icon(playing ? "i-pause" : "i-play"));
+      }
       tick();
       loadArtwork(tr);
     }
@@ -271,7 +278,9 @@
   // --------------------------------------------------------------- touchpad
   function touchpad(nav) {
     const native = has(nav, "touchpad") && can(nav, "swipe");
-    const pad = h("div", { class: "touchpad", role: "application", "aria-label": "Touchpad. Swipe to move, tap to select." },
+    const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "select", Backspace: "back" };
+    const pad = h("div", { class: "touchpad", role: "application", tabindex: "0",
+      onkeydown: (e) => { if (KEYS[e.key]) { e.preventDefault(); send(nav, KEYS[e.key]); } }, "aria-label": "Touchpad. Swipe to move, tap to select." },
       h("span", { class: "tp-hint" }, "Swipe to move · Tap to select"));
     let sx = 0, sy = 0, st = 0, lastX = 0, lastY = 0, holdTimer = null, held = false, moved = 0;
     const ripple = (x, y) => {
@@ -336,6 +345,7 @@
       onpointerdown: () => { fired = false; if (hold) t = setTimeout(() => { fired = true; vibrate(); hold(); }, 550); },
       onpointerup: () => { clearTimeout(t); if (!fired) { vibrate(); tap(); } },
       onpointerleave: () => clearTimeout(t),
+      onclick: (e) => { if (e.detail === 0) tap(); },      // keyboard or screen reader, not a finger
     }, ic ? icon(ic) : null, h("span", {}, label));
   }
 
@@ -347,7 +357,9 @@
         can(nav, "control_center") ? () => send(nav, "control_center") : null) : null,
       nav && !isATV && can(nav, "menu") ? holdable("Menu", "i-menu", () => send(nav, "menu")) : null,
       nav && !isATV && can(nav, "pop_menu") ? holdable("Pop-up", "i-popup", () => send(nav, "pop_menu")) : null,
+      !nav && can(tr, "previous") ? holdable("Previous", "i-chprev", () => send(tr, "previous")) : null,
       tr ? holdable("Play/Pause", "i-playpause", () => send(tr, "play_pause")) : null,
+      !nav && can(tr, "next") ? holdable("Next", "i-chnext", () => send(tr, "next")) : null,
       has(nav, "keyboard") ? holdable("Keyboard", "i-kbd", () => openKeyboard(nav)) : null,
       (has(tr, "apps") || has(nav, "apps")) ? holdable("Apps", "i-apps", () => openApps(has(tr, "apps") ? tr : nav)) : null);
   }
@@ -372,6 +384,7 @@
       onpointerup: () => stopHold(),
       onpointercancel: () => stopHold(),
       onlostpointercapture: () => stopHold(),
+      onclick: (e) => { if (e.detail === 0) run(); },      // keyboard or screen reader, not a finger
     }), content);
     return btn;
   }
@@ -413,8 +426,9 @@
   // drives the touchpad: e.g. a Zidoo in an activity whose remote is set to the Apple TV.
   function otherMenus(act, nav) {
     const ids = [...new Set([...(act.devices || []), ...Object.values(act.controls || {})])];
+    const already = new Set((act.buttons || []).map((b) => b.device + "/" + b.command));   // has its own shortcut
     const devs = ids.map((id) => S.devices[id])
-      .filter((d) => d && d !== nav && d.type !== "appletv" && can(d, "menu"));
+      .filter((d) => d && !already.has(d.id + "/menu") && d !== nav && d.type !== "appletv" && can(d, "menu"));
     if (!devs.length) return null;
     return h("div", { class: "quick" }, ...devs.flatMap((d) => [
       h("button", { onclick: () => { vibrate(); send(d, "menu"); } }, `${d.name} menu`),

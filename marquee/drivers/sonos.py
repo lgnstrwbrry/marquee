@@ -32,12 +32,15 @@ Volume buttons move ``volume_step`` (default 2) per press, like the Sonos app.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any
 
 import httpx
 
 from .base import Driver, DriverError
+
+log = logging.getLogger(__name__)
 
 try:  # optional dependency: pip install "marquee[sonos]"
     import soco
@@ -122,6 +125,9 @@ class SonosDriver(Driver):
             raise DriverError(f"Sonos refused: {getattr(e, 'error_description', '') or e}") from e
         except (SoCoException, OSError, asyncio.TimeoutError, Exception) as e:  # requests errors too
             self.update(online=False)
+            if isinstance(e, (OSError, asyncio.TimeoutError)):      # includes requests' connection errors
+                log.debug("Sonos at %s", self.host, exc_info=e)
+                raise DriverError(f"Can't reach Sonos at {self.host}. Is it plugged in, and is this still its address?") from e
             raise DriverError(f"Sonos at {self.host}: {type(e).__name__}: {e}") from e
         self.update(online=True)
         return result
