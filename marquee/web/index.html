@@ -25,10 +25,10 @@
     <button class="room-pill hidden" id="roomBtn" type="button" aria-haspopup="dialog">
       <span class="room-ico" id="roomIcon"></span><span id="roomName">Room</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div class="now" id="now">
+    <button class="now" id="now" type="button">
       <span class="dot" id="conn" title="Disconnected"></span>
       <span id="nowText">Connecting…</span>
-    </div>
+    </button>
   </header>
 
   <main>
@@ -54,6 +54,7 @@
     </section>
 
     <section id="view-log" class="view">
+      <div class="log-head"><button class="ibtn" id="logBack" type="button" aria-label="Back to Settings"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Activity log</h2></div>
       <ol id="log" class="log"></ol>
     </section>
 
@@ -66,7 +67,6 @@
     <button data-view="activities" class="on"><svg viewBox="0 0 24 24"><use href="#i-grid"/></svg>Activities</button>
     <button data-view="remote"><svg viewBox="0 0 24 24"><use href="#i-remote"/></svg>Remote</button>
     <button data-view="devices"><svg viewBox="0 0 24 24"><use href="#i-plug"/></svg>Devices</button>
-    <button data-view="log"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg>Log</button>
     <button data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg>Settings</button>
   </nav>
 

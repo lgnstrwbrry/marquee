@@ -128,7 +128,8 @@
       put($("#remote"), picker() || null,
         h("div", { class: "empty" }, controllable().length
           ? "Start an activity, or pick a device above to control it directly."
-          : "Start an activity to use the remote."));
+          : "Start an activity to use the remote."),
+        h("button", { class: "primary to-acts", onclick: () => M.showView("activities") }, "Choose an activity"));
       return;
     }
     shape = signature();
@@ -146,6 +147,7 @@
           h("div", { class: "remote-acts" },
           h("button", { class: "ghost", onclick: () => M.openFix(act) }, "Fix"),
           h("button", { class: "ghost danger", onclick: () => {
+            S.goHome = true;             // nothing left to control here: back to the activities
             const e = liveEngine();      // stop that activity's room, even when showing all rooms
             if (S.room === M.ALL && e) M.run(M.api("/api/activity/stop?room=" + encodeURIComponent(e.room || ""), "POST"));
             else M.offButton();
@@ -516,5 +518,5 @@
     render();
   }
 
-  M.remote = { render, update, open, roomChanged };
+  M.remote = { render, update, open, roomChanged, live: () => !!liveEngine() };
 })();

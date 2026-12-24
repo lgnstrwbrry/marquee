@@ -501,12 +501,14 @@
 
     // Logs
     const logBox = h("div", {});
-    out.push(card("Logs", logBox, h("div", { class: "actions" }, h("span"),
+    out.push(card("Logs", h("p", { class: "fhelp" }, "The activity log lists what Marquee has done. The system log has the technical detail."),
+      logBox, h("div", { class: "actions" },
+      h("button", { class: "ghost", onclick: () => M.showView("log") }, "Activity log"),
       h("button", { class: "ghost", onclick: async () => {
         const r = await sysAct(() => api("/api/system/logs?lines=400"));
         put(logBox, h("pre", { class: "logs" }, r.lines.join("\n") || "(empty)"));
         logBox.querySelector("pre").scrollTop = 1e9;
-      } }, "Show logs"))));
+      } }, "System log"))));
 
     if (ap) {
       const pw = (action, label) => h("button", { class: "ghost" + (action === "shutdown" ? " danger" : ""), onclick: async () => {
