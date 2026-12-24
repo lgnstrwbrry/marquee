@@ -64,6 +64,15 @@ def test_device_commands_and_errors(client):
     assert client.post("/api/activities/ghost/start", headers=AUTH).status_code == 404
 
 
+def test_app_updates_reach_open_phones(client):
+    from marquee import __version__
+    r = client.get("/")
+    assert f'data-version="{__version__}"' in r.text and f'src="app.js?v={__version__}"' in r.text
+    assert f'href="style.css?v={__version__}"' in r.text
+    assert client.get(f"/app.js?v={__version__}").headers["cache-control"] == "no-cache"
+    assert client.get("/api/status", headers=AUTH).json()["version"] == __version__
+
+
 def test_websocket_hello_and_events(client):
     with client.websocket_connect("/ws?token=t0ken") as ws:
         hello = ws.receive_json()

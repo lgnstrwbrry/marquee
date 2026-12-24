@@ -703,6 +703,7 @@
     if (editor?.fromScan && scanState?.result) return openScan(false);   // back to the scan results
     editor = null; renderSettings();
   }
+  M.unsaved = () => !!editor?.dirty || (M.S.view === "settings" && !!document.querySelector("#view-settings textarea"));
   M.beforeLeave = () => !editor?.dirty || confirm("Discard unsaved changes?") && ((editor = null), true);
 
   function renderEditor() {

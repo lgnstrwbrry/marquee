@@ -137,6 +137,7 @@ class Controller:
         assert self.engine and self.devices
         return {
             "title": self.config.server.title,
+            "version": __version__,
             "rooms": self.config.room_names(),
             "room_icons": self.config.room_icons(),
             "theme": self.config.server.theme,
@@ -624,7 +625,20 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
 
     @app.get("/", include_in_schema=False)
     async def index():
-        return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        # The version goes on the page (so an open app notices an update) and on its script and
+        # style links (so a phone never mixes a new page with old scripts from its cache).
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        html = html.replace("<html ", f'<html data-version="{__version__}" ', 1)
+        html = re.sub(r'((?:src|href)="[\w-]+\.(?:js|css))"', rf'\1?v={__version__}"', html)
+        return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/", StaticFiles(directory=WEB_DIR), name="web")
+    class WebFiles(StaticFiles):
+        """Always check for a newer copy; browsers otherwise guess how long to keep files."""
+
+        def file_response(self, *args: Any, **kwargs: Any) -> Response:
+            r = super().file_response(*args, **kwargs)
+            r.headers["Cache-Control"] = "no-cache"
+            return r
+
+    app.mount("/", WebFiles(directory=WEB_DIR), name="web")
     return app

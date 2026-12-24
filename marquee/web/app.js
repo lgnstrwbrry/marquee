@@ -7,7 +7,7 @@
   // ALL = every room). sheetRoom: whose progress the sheet is showing.
   const ALL = "*";
   const S = { activities: [], devices: {}, order: [], engines: {}, rooms: [], room: "", sheetRoom: "",
-              title: "Marquee", sheetPinned: false, view: "activities", opened: false, goRemote: null, goHome: false };
+              title: "Marquee", sheetPinned: false, view: "activities", opened: false, goHome: false };
   Object.defineProperty(S, "engine", { get: () => eng(S.room === ALL ? S.sheetRoom : S.room), set: (v) => setEng(v.room ?? S.room, v) });
   let token = safeGet("marquee.token");
   let ws = null, wsBackoff = 1000, wsTimer = null, sheetTimer = null, hiddenAt = 0;
@@ -118,9 +118,23 @@
     if (!ok) $("#nowText").textContent = "Reconnecting…";
   }
 
+  /** Marquee was updated while this page was open (phones keep apps in memory for days): load the
+      new app. Once per version, so a stubborn cache can't cause a reload loop, and never over
+      unsaved changes in Settings. */
+  function outdated(version) {
+    const mine = document.documentElement.dataset.version;
+    if (!version || !mine || version === mine || safeGet("marquee.reloadedFor") === version) return false;
+    if (window.Marquee.unsaved && window.Marquee.unsaved()) return false;
+    safeSet("marquee.reloadedFor", version);
+    if (safeGet("marquee.reloadedFor") !== version) return false;   // can't remember it: don't risk a loop
+    location.reload();
+    return true;
+  }
+
   function handle(ev) {
     switch (ev.type) {
       case "hello":
+        if (outdated(ev.version)) return;
         S.title = ev.title; S.activities = ev.activities; S.rooms = ev.rooms || [];
         S.roomIcons = ev.room_icons || {}; S.theme = ev.theme || "marquee";
         if (window.MarqueeTheme) window.MarqueeTheme.setDefault(S.theme);
@@ -272,49 +286,38 @@
   }
   const usesRemote = (a) => { const c = (a && a.controls) || {}; return !!(c.navigation || c.transport || c.volume || ((a && a.buttons) || []).length); };
 
-  /** After you start an activity here, its remote opens when it's ready; after you stop one from
-      the remote, you're back at the activities. Only if you haven't gone elsewhere meanwhile, and
-      never for something another phone started. A problem keeps the sheet up, with Fix on it; once
-      Fix gets it going, the remote opens then. */
+  /** After you stop an activity from the remote, there's nothing left to control: back to the activities. */
   function follow() {
-    if (S.goRemote) {
-      const { id, room } = S.goRemote, e = eng(room);
-      if (e.current !== id) { S.goRemote = null; }
-      else if (e.status === "active" && e.phase !== "fix") {
-        S.goRemote = null;
-        if (usesRemote(actById(id))) {
-          setTimeout(() => {
-            if (S.view !== "activities" || eng(room).current !== id) return;
-            S.sheetRoom = room; closeSheet(); window.Marquee.remote.open(null);
-          }, 700);                       // long enough to see "Ready"
-        }
-      }
-    }
     if (S.goHome && !window.Marquee.remote.live()) {
       S.goHome = false;
       if (S.view === "remote") showView("activities");
     }
   }
 
+  /** Starting an activity goes to its remote straight away, with the progress sheet on top. So the
+      remote is there when the sheet closes, however long the steps take and even if one fails
+      (the sheet then stays up, with Fix on it). Never for something another phone started. */
   function startActivity(a) {
     const room = a.room || "";
     const e = eng(room);
     S.sheetPinned = true; S.sheetRoom = room;
-    if (e.current === a.id && e.status === "starting") { openSheet(); renderSheet(); return; }
+    if (e.current === a.id && e.status === "starting") { if (usesRemote(a)) window.Marquee.remote.open(null); openSheet(); renderSheet(); return; }
     // Already on: go to its remote. Starting it again would resend everything, including the
     // start volume. (Fix > Resend everything does that on purpose.)
     if (e.current === a.id && e.status === "active" && window.Marquee.remote) { S.sheetPinned = false; window.Marquee.remote.open(null); return; }
-    S.goRemote = { id: a.id, room }; S.goHome = false;
+    S.goHome = false;
     const before = { ...e };
     setEng(room, { current: a.id, status: "starting", phase: "start", steps: [], error: null });
+    if (usesRemote(a)) window.Marquee.remote.open(null);
     openSheet(); renderSheet(); renderActivities(); renderHeader();
-    attempt(room, before, api(`/api/activities/${encodeURIComponent(a.id)}/start`, "POST"));
+    attempt(room, before, api(`/api/activities/${encodeURIComponent(a.id)}/start`, "POST"), "activities");
   }
   /** The screen shows "Starting…" straight away; if the request never got through, put it back. */
-  function attempt(room, before, request) {
+  function attempt(room, before, request, back) {
     request.catch((err) => {
-      S.goRemote = null; S.goHome = false;
+      S.goHome = false;
       setEng(room, before); closeSheet(); renderActivities(); renderHeader(); renderRemote();
+      if (back && S.view === "remote") showView(back);
       toast(err.message, true, 5000);
     });
   }
@@ -639,7 +642,6 @@
   const viewListeners = [];
   function showView(name) {
     S.view = name;
-    if (name !== "activities") S.goRemote = null;
     const tabName = name === "log" ? "settings" : name;          // the log lives under Settings
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x.dataset.view === tabName));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
