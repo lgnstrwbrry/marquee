@@ -24,8 +24,8 @@ OK   button POWER vs dock body (must not be pressed when docked)
 OK   button C1 vs dock body (must not be pressed when docked)
 OK   button C2 vs dock body (must not be pressed when docked)
 OK   plug insertion with the remote seated = 6.35 mm (full mate 6.65 mm; VBUS/GND make long before)
-OK   bottom-row buttons start 10.0 mm up the remote, cradle front wall reaches 7.8 mm
+OK   bottom-row buttons start 10.0 mm up the remote, cradle front wall reaches 7.5 mm
 OK   back wall left outside the socket-board slot = 0.40 mm
 OK   remote's lowest edge 4.0 mm above the base top
-OK   remote ~87 g, printed dock ~61 g: centre of mass 35.4 mm inside the back edge (remote alone 31.5 mm)
+OK   remote ~96 g, printed dock ~63 g: centre of mass 36.0 mm inside the back edge (remote alone 32.7 mm)
 OK   room for stick-on weights inside the base ~57 cm3 (wheel-balance steel: ~199 g filling under half of it)

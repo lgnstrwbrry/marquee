@@ -17,20 +17,22 @@ import itertools
 import math
 
 # ----------------------------------------------------------------- shell
-W, L, T = 52.0, 156.0, 20.0
+W, L, T = 52.0, 156.0, 22.5
 WALL = 2.0
 
 LIP_T = 0.8                                  # front lip over the glass border: glass front sits this far down
 CAP_RISE = 1.8                               # caps stand this far proud of the front face
 
-# Back-shell screws (M2 x 14 thread-forming) pass through the PCB into bosses on the front shell
+# Back-shell screws (M2 x 16 thread-forming) pass through the PCB into bosses on the front shell
 SHELL_SCREWS = [(-20.0, -14.0), (-20.0, -39.5), (20.0, -37.0), (-17.0, 72.8), (17.0, 72.8)]
 SHELL_BOSS_R = 2.4
 
 # Back side (battery side). The battery goes in the lower half, where the back shell has a pocket;
 # the coin vibration motor is stuck to the back shell behind the screen, under its two wire pads.
-BATTERY = (34.5, 51.0, 4.2)                  # pocket for a 403450-size LiPo (W x L x T)
-BATTERY_CENTER_Y = -37.0
+BATTERY = (35.0, 53.5, 6.5)                  # pocket for a 603450-size LiPo with its protection board (W x L x T)
+BATTERY_CENTER_Y = -36.0
+PIN_STICKOUT = 2.0                           # switch leads below the PCB, untrimmed (they sit over the battery)
+J3_XY = (-11.0, -70.5)                       # battery connector on the back of the PCB (pin 1 = +)
 MOTOR_XY = (6.0, 40.0)                       # 10 mm coin motor (e.g. 1027)
 MOTOR_PADS = [(0.0, 44.0), (0.0, 41.0)]      # +, - (bottom side)
 
@@ -66,11 +68,11 @@ HEADER = {
 
 # ----------------------------------------------------------------- button PCB stack-up
 # z measured from the back of the remote (0) to the front face (T)
-GLASS_FRONT_Z = T - LIP_T                     # 19.2
-MOD_PCB_BACK_Z = GLASS_FRONT_Z - MOD_GLASS_TO_PCB_BACK   # 13.2
-PCB_TOP_Z = MOD_PCB_BACK_Z - STANDOFF        # 9.7 (button PCB top copper)
+GLASS_FRONT_Z = T - LIP_T                     # 21.7
+MOD_PCB_BACK_Z = GLASS_FRONT_Z - MOD_GLASS_TO_PCB_BACK   # 15.7
+PCB_TOP_Z = MOD_PCB_BACK_Z - STANDOFF        # 12.2 (button PCB top copper)
 PCB_THICK = 1.6
-PCB_BOTTOM_Z = PCB_TOP_Z - PCB_THICK         # 8.1
+PCB_BOTTOM_Z = PCB_TOP_Z - PCB_THICK         # 10.6
 SW_BODY_H = 6.5                              # D2FC body height above the PCB
 SW_OP = 6.9                                  # operating position above the PCB
 SW_FP = 7.35                                 # free position (max)

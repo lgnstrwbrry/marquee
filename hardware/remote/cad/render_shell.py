@@ -21,7 +21,7 @@ COL = {
 def load():
     parts = {}
     for f in sorted(os.listdir(OUT)):
-        if not f.endswith(".stl") or f == "caps_all.stl" or f.startswith("concept_"):
+        if not f.endswith(".stl") or f == "caps_all.stl" or f.startswith(("concept_", "dock_", "standin_dock_")):
             continue
         name = f[:-4].replace("standin_", "")
         parts[name] = pv.read(os.path.join(OUT, f))

@@ -1,6 +1,6 @@
 # Marquee physical remote
 
-A 52 × 156 × 20 mm remote: a 2.41" AMOLED touchscreen (Waveshare ESP32-S3-Touch-AMOLED-2.41 **V2**),
+A 52 × 156 × 22.5 mm remote: a 2.41" AMOLED touchscreen (Waveshare ESP32-S3-Touch-AMOLED-2.41 **V2**),
 14 clicky mouse-switch buttons with amber backlight, an IR LED, vibration, wake on pickup and USB-C charging.
 
 > **Status: designed, not yet built.** The PCB passes DRC and the shell passes an interference
@@ -32,7 +32,7 @@ From the front: front shell (grey) → caps → the AMOLED module (its glass sit
 the module's own 3.5 mm brass standoffs → **our button PCB** → battery → rubberised back.
 
 * The button PCB is screwed to the module's standoffs (4 × M2), so screen and buttons are one unit.
-* Five M2 × 14 screws go from the back, through the PCB, into bosses on the front shell. That clamps
+* Five M2 × 16 screws go from the back, through the PCB, into bosses on the front shell. That clamps
   the whole stack; there are no clips.
 * Caps sit on the switch plungers. A flange under the front plate keeps them in. Travel to the click is
   about 0.55 mm, like a mouse button.
@@ -83,13 +83,14 @@ instead, because JLC rejects BOM lines that have no placement.
 
 ### 3. Buy separately
 * Waveshare ESP32-S3-Touch-AMOLED-2.41 **V2**.
-* LiPo, 403450 size (4 × 34 × 50 mm, roughly 600–800 mAh) with a 1.25 mm 2-pin plug.
+* LiPo, **603450** size (6 × 34 × 50 mm, about 1200 mAh) with a protection circuit (PCM) and a
+  1.25 mm 2-pin plug. The pocket takes up to 35 × 53.5 mm.
   **Check its polarity against pin 1 = +** before plugging in; these plugs are not standardised.
 * 10 mm coin vibration motor (1027 type, 3 V).
 * 3 mm 940 nm IR LED (any; Everlight IR204C-A is a common one).
 * Molex PicoBlade 53047-0210 (2-pin through-hole header).
-* Screws: 4 × M2 × 4 pan head (PCB to module standoffs) and 5 × M2 × 14 pan head **thread-forming
-  for plastic** (shell).
+* Screws: 4 × M2 × 4 pan head (PCB to module standoffs) and 5 × M2 × 16 pan head **thread-forming
+  for plastic** (shell; heads must fit a 4.2 mm hole, so no "pan washer" heads).
 * A 2 × 17, 2.54 mm pin header (see "Check before you order").
 
 ## Assembly
@@ -99,9 +100,11 @@ instead, because JLC rejects BOM lines that have no placement.
 2. Solder the IR LED (D15) lying flat, its lens poking past the top edge of the board.
 3. Join the module and the PCB with the 2 × 17 header, then screw the PCB to the module's
    standoffs with the four M2 × 4 screws. Trim the header pins on the back to about 1 mm.
-4. Stick the motor into the ring on the back shell and the battery into its pocket (double-sided foam).
-5. Drop the caps into the front shell (face down), lay the module + PCB in, plug in the battery,
-   close the back and fit the five M2 × 14 screws.
+4. Trim the switch leads on the back of the PCB, above the battery, to about 1 mm and cover them with
+   Kapton tape or a thin plastic sheet, so nothing sharp can press on the battery.
+5. Stick the motor into the ring on the back shell and the battery into its pocket (double-sided foam).
+6. Drop the caps into the front shell (face down), lay the module + PCB in, plug in the battery,
+   close the back and fit the five M2 × 16 screws.
 
 ## Charging dock
 

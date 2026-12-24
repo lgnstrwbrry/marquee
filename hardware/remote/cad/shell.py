@@ -34,7 +34,7 @@ R_PLAN = 10.0
 TOP_FILLET, BACK_FILLET = 3.0, 5.5
 PLATE = 2.0                        # front plate thickness (cap area)
 FLOOR = 1.6                        # back floor thickness
-SPLIT_Z = Lo.PCB_BOTTOM_Z          # 8.1: the PCB sits in the front shell, the back clamps it
+SPLIT_Z = Lo.PCB_BOTTOM_Z          # 10.6: the PCB sits in the front shell, the back clamps it
 
 ACTIVE_W, ACTIVE_H = 37.22, 49.65
 ACTIVE_TOP_MARGIN = 6.6            # glass top edge -> active area
@@ -47,11 +47,11 @@ FLANGE_T = 0.6
 FLANGE_GAP = 0.1                   # flange top to plate underside at rest
 PUSHER_W, PUSHER_LEN = 2.0, 3.6    # stadium under the plunger, long along the switch axis
 
-PLATE_UNDER = T - PLATE                                    # 18.0
-FLANGE_TOP = PLATE_UNDER - FLANGE_GAP                      # 17.9
-FLANGE_BOT = FLANGE_TOP - FLANGE_T                         # 17.3
-PLUNGER_TOP = Lo.PCB_TOP_Z + Lo.SW_FP                      # 17.05
-CAP_TOP = T + Lo.CAP_RISE                                  # 21.8
+PLATE_UNDER = T - PLATE                                    # 20.5
+FLANGE_TOP = PLATE_UNDER - FLANGE_GAP                      # 20.4
+FLANGE_BOT = FLANGE_TOP - FLANGE_T                         # 19.8
+PLUNGER_TOP = Lo.PCB_TOP_Z + Lo.SW_FP                      # 19.55
+CAP_TOP = T + Lo.CAP_RISE                                  # 24.3
 LEGEND_H = 0.25
 
 BOSS_PILOT = 1.7                   # M2 thread-forming screw pilot
@@ -286,7 +286,24 @@ def switch_blocks(rots):
 
 def battery_block():
     bw, bl, bt = Lo.BATTERY
-    return rrect(bw - 0.5, bl - 0.5, 1.0, FLOOR + 0.05, bt - 0.4, 0, Lo.BATTERY_CENTER_Y)
+    return rrect(bw - 0.5, bl - 0.5, 1.0, FLOOR + 0.05, bt - 0.2, 0, Lo.BATTERY_CENTER_Y)
+
+
+def back_side_parts():
+    """What hangs below the PCB: untrimmed switch leads, and J3 with its plug and wire bend."""
+    rots = Lo.solve_switch_rotations(0.6)
+    pins = None
+    for name, (x, y, _) in Lo.BUTTONS.items():
+        ox, oy = Lo.switch_origin((x, y), rots[name])
+        for p in Lo.SW_PINS_LOCAL:
+            px, py = Lo.rot(p, rots[name])
+            c = (cq.Workplane("XY").workplane(offset=Lo.PCB_BOTTOM_Z - Lo.PIN_STICKOUT)
+                 .center(ox + px, oy + py).circle(0.7).extrude(Lo.PIN_STICKOUT))
+            pins = c if pins is None else pins.union(c)
+    jx, jy = Lo.J3_XY
+    plug = (cq.Workplane("XY").workplane(offset=Lo.PCB_BOTTOM_Z - 7.5).center(jx + 0.625, jy)
+            .rect(5.0, 5.0).extrude(7.5))
+    return pins, plug
 
 
 def vol(a, b):
@@ -318,6 +335,16 @@ def fit_check(front, back, caps, rots):
         for b2 in names[i + 1:]:
             chk(f"cap {a} vs cap {b2}", caps[a], caps[b2])
     chk("battery vs back shell", battery_block(), back)
+    pins, plug = back_side_parts()
+    chk("battery vs switch leads (untrimmed)", battery_block(), pins)
+    chk("battery vs its connector", battery_block(), plug)
+    chk("battery connector vs back shell", plug, back)
+    air = Lo.PCB_BOTTOM_Z - Lo.PIN_STICKOUT - FLOOR - 6.0
+    rows.append((f"6.0 mm battery to untrimmed switch leads = {air:.2f} mm (for swelling and an insulating sheet)",
+                 0, air >= 0.9))
+    grip = 16.0 - (Lo.PCB_TOP_Z - HEAD_DEPTH)
+    rows.append((f"M2 x 16 screws hold {grip:.1f} mm of thread in {BOSS_DEPTH:.1f} mm deep holes", 0,
+                 4.0 <= grip <= BOSS_DEPTH - 0.5))
     # pusher reaches the plunger: the gap at rest must be small and positive
     gap = FLANGE_BOT - (FLANGE_BOT - PLUNGER_TOP - 0.1) - PLUNGER_TOP
     rows.append((f"pusher-to-plunger gap at rest = {gap:.2f} mm (travel to operate {Lo.SW_FP - Lo.SW_OP + gap:.2f} mm)",

@@ -58,7 +58,7 @@ CR_FRONT_H, CR_BACK_H = 3.5, 36.0   # wall height above the floor at the front /
 CR_BELOW = 24.0                     # the cradle runs down into the base (trimmed at the plate)
 
 # USB-C on the remote (from the shell)
-USB_X, USB_Z = 0.0, S.USB_Z                     # 11.3 from the back face
+USB_X, USB_Z = 0.0, S.USB_Z                     # 13.8 from the back face
 MOUTH = L / 2 + Lo.USB_FRONT_Y                  # receptacle mouth, 2.4 in from the bottom face
 FULL_MATE = 6.65                                # plug shell length past the overmould (Type-C spec)
 
@@ -74,9 +74,9 @@ TIP = PB_PLUG_OUT - LIP             # plug tip above the floor (= the remote's b
 
 # sled (remote frame): carries the plug board on its back face
 SLED_X = 7.1
-SLED_Z0, SLED_Z1 = 4.85, USB_Z - PB_T / 2       # board's back face lies on z = SLED_Z1
+SLED_Z0, SLED_Z1 = USB_Z - 6.45, USB_Z - PB_T / 2       # board's back face lies on z = SLED_Z1
 SLED_Y0 = -LIP - PB_H - 1.5                     # bottom (y) of the sled
-CH_X, CH_Z0, CH_Z1 = 7.45, 4.45, 15.0           # channel the sled + board slide in (front side
+CH_X, CH_Z0, CH_Z1 = 7.45, USB_Z - 6.85, USB_Z + 3.7           # channel the sled + board slide in (front side
                                                 # has room for the wires and screw heads)
 
 # socket board (Adafruit 4090) in the back wall: component side down, receptacle facing +Y
@@ -302,7 +302,7 @@ def fit_check(parts):
 
     # balance: remote + dock centre of mass vs the footprint
     m_shell = mass(front) + mass(back)
-    m_remote = m_shell + 55.0             # module + PCB + battery + caps + motor, rough
+    m_remote = m_shell + 62.0             # module + PCB + battery + caps + motor, rough
     com_r = r2d(0, L / 2, T / 2)
     m_dock = mass(bd) + mass(pl) + mass(to_dock(sl))
     cy = (m_remote * com_r[1] + m_dock * BASE_Y) / (m_remote + m_dock)

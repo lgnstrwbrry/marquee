@@ -317,5 +317,10 @@ OK   cap POWER vs cap C1
 OK   cap POWER vs cap C2
 OK   cap C1 vs cap C2
 OK   battery vs back shell
+OK   battery vs switch leads (untrimmed)
+OK   battery vs its connector
+OK   battery connector vs back shell
+OK   6.0 mm battery to untrimmed switch leads = 1.00 mm (for swelling and an insulating sheet)
+OK   M2 x 16 screws hold 5.8 mm of thread in 7.0 mm deep holes
 OK   pusher-to-plunger gap at rest = 0.10 mm (travel to operate 0.55 mm)
 OK   flange to switch body clearance = 1.10 mm
