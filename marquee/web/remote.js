@@ -39,6 +39,8 @@
     const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
     return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
   };
+  /** Fill a slider's track up to its thumb. */
+  const paint = (r) => r.style.setProperty("--p", ((r.value - r.min) / ((r.max - r.min) || 1) * 100) + "%");
   const vibrate = () => navigator.vibrate && navigator.vibrate(8);
 
   function send(dev, command, args) {
@@ -137,13 +139,13 @@
     const touchCapable = nav && (has(nav, "touchpad") || ["up", "down", "left", "right"].every((c) => can(nav, c)));
     const head = dev
       ? h("div", { class: "remote-head" },
-          h("div", {}, h("div", { class: "eyebrow" }, "Controlling"), h("div", { class: "remote-title" }, dev.name)),
+          h("div", { class: "plate", role: "heading", "aria-level": "2" }, M.letters(dev.name, true)),
           can(dev, "power_toggle") || can(dev, "power_on")
             ? h("button", { class: "ghost", onclick: () => send(dev, (dev.state || {}).power === "on" ? "power_off" : "power_on", { force: true }) },
                 (dev.state || {}).power === "on" ? "Turn off" : "Turn on")
             : null)
       : h("div", { class: "remote-head" },
-          h("div", {}, h("div", { class: "eyebrow" }, "Now showing"), h("div", { class: "remote-title" }, act.name)),
+          h("div", { class: "plate lit", role: "heading", "aria-level": "2" }, M.letters(act.name, true)),
           h("div", { class: "remote-acts" },
           h("button", { class: "ghost", onclick: () => M.openFix(act) }, "Fix"),
           h("button", { class: "ghost danger", onclick: () => {
@@ -151,11 +153,13 @@
             const e = liveEngine();      // stop that activity's room, even when showing all rooms
             if (S.room === M.ALL && e) M.run(M.api("/api/activity/stop?room=" + encodeURIComponent(e.room || ""), "POST"));
             else M.offButton();
-          } }, "Stop")));
+          } }, "Off")));
 
+    const playing = nowPlaying(tr);
+    $("#remote").classList.toggle("two", !!playing);     // wide screens: now playing sits beside the controls
     put($("#remote"),
       picker(),
-      head,
+      h("div", { class: "col" }, head,
       keyboardBanner(nav),
       nav ? h("div", { class: "seg small-seg" },
         ...[["touchpad", "Touchpad"], ["dpad", "Buttons"]].map(([k, l]) => h("button", {
@@ -166,8 +170,8 @@
       vol ? volume(vol) : null,
       !nav && !tr && !vol ? h("div", { class: "empty" }, "Nothing to control here yet: set the activity's Remote devices in Settings, or pick a device above.") : null,
       act && !dev ? otherMenus(act, nav) : null,
-      act && !dev ? quickButtons(act) : null,
-      nowPlaying(tr),
+      act && !dev ? quickButtons(act) : null),
+      playing ? h("div", { class: "col" }, playing) : null,
     );
     const on = $(".rchip.on");
     if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -190,6 +194,7 @@
     if (sl && !volDragging) {
       sl.disabled = vs.volume == null;          // no reading yet: nothing sensible to show
       if (vs.volume != null) sl.value = String(vs.volume);
+      paint(sl);
     }
     const mb = $("#muteBtn"); if (mb) { mb.classList.toggle("on", !!vs.muted); mb.textContent = vs.muted ? "Muted" : "Mute"; }
     // now playing
@@ -213,7 +218,7 @@
     if (!has(tr, "now_playing") || !(tr.state || {}).media_title) return null;
     const range = h("input", {
       type: "range", id: "npRange", min: 0, max: 1000, value: 0, step: 1,
-      oninput: (e) => { scrubbing = true; const d = (tr.state || {}).media_duration || 0; $("#npPos").textContent = fmt(d * e.target.value / 1000); },
+      oninput: (e) => { scrubbing = true; paint(e.target); const d = (tr.state || {}).media_duration || 0; $("#npPos").textContent = fmt(d * e.target.value / 1000); },
       onchange: (e) => {
         const d = (tr.state || {}).media_duration || 0;
         scrubbing = false;
@@ -251,6 +256,7 @@
     if (!scrubbing) {
       r.value = d && pos != null ? Math.round(pos / d * 1000) : 0;
       $("#npPos").textContent = fmt(pos);
+      paint(r);
     }
     r.disabled = !d || !can(tr, "set_position");
     $("#npRem").textContent = d ? "-" + fmt(d - (pos || 0)) : "--:--";
@@ -272,6 +278,7 @@
     } catch { /* artwork is optional */ }
   }
   function setArt(url) {
+    const panel = $(".np"); if (panel) panel.style.setProperty("--art", `url("${url}")`);
     const el = $("#npArt");
     if (el && !el.querySelector("img")) put(el, h("img", { src: url, alt: "" }));
     else if (el) el.querySelector("img").src = url;
@@ -410,7 +417,7 @@
     });
     const fmt = (v) => String(Number(v));
     slider.addEventListener("input", () => {
-      volDragging = true;
+      volDragging = true; paint(slider);
       const vn = $("#volNum"); if (vn) vn.textContent = fmt(slider.value);
     });
     slider.addEventListener("change", () => {

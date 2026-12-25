@@ -84,4 +84,4 @@ def test_room_icon_and_theme_round_trip(client):
 
 def test_bad_theme_in_config_is_rejected(tmp_path):
     with pytest.raises(ConfigError):
-        parse_config("server: {theme: neon}\n", env={})
+        parse_config("server: {theme: plaid}\n", env={})

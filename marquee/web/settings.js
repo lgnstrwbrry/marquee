@@ -377,12 +377,12 @@
       put(wrap,
         h("div", { class: "themes", role: "radiogroup", "aria-label": "Colour theme" },
           ...Object.entries(T.THEMES).map(([k, t]) => h("button", {
-            type: "button", role: "radio", "aria-checked": String(cur === k), class: "theme-pick" + (cur === k ? " on" : ""),
+            type: "button", role: "radio", "aria-checked": String(cur === k), "aria-label": t.label, class: "theme-pick" + (cur === k ? " on" : ""),
+            style: `--t-bg:${t.bg};--t-raised:${t.raised};--t-accent:${t.accent};--t-sign:${t.sign};--t-ink:${t.ink};--t-edge:${t.outline || t.sign}`,
             onclick: () => { T.setMine(k === def ? null : k); draw(); },
           },
-            h("div", { class: "sw", style: `background: radial-gradient(90px 40px at 50% -6px, ${t.glow}, ${t.bg})` },
-              h("b", { style: `background:${t.surface}` }), h("i", { style: `background:${t.accent}` })),
-            h("span", {}, t.label)))),
+            h("span", { class: "mini" }, M.letters(t.label, true)),
+            h("span", { class: "bits", "aria-hidden": "true" }, h("i"), h("b"))))),
         h("p", { class: "fhelp" }, mine
           ? `This phone uses ${label(mine)}. Phones that haven't picked one use ${label(def)}.`
           : `This phone follows the default for every phone: ${label(def)}.`),

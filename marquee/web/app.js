@@ -50,7 +50,7 @@
     console.error(what, err);
     try { toast(`${what}: ${msg}`, true, 8000); } catch { /* toast not ready yet */ }
   };
-  window.addEventListener("error", (e) => reportError("Display error", e.error || e.message));
+  window.addEventListener("error", (e) => /ResizeObserver loop/.test(e.message || "") || reportError("Display error", e.error || e.message));
   window.addEventListener("unhandledrejection", (e) => reportError("Display error", e.reason));
 
   function toast(msg, isError = false, ms = 2600) {
@@ -245,37 +245,104 @@
         ?? (a ? a.name : "Idle");
     } else txt = live.map((e) => actById(e.current)?.name).filter(Boolean).join(" · ");
     $("#nowText").textContent = txt;
-    const mine = S.room === ALL ? null : eng(S.room), a = mine && actById(mine.current);
-    const fixable = fixTarget();
-    $("#fixBtn").classList.toggle("hidden", !fixable);
-    if (fixable) $("#fixLabel").textContent = fixable.engine.status === "error" ? `${fixable.act.name} had a problem: Fix` : "Something not right? Fix";
-    $("#offLabel").textContent = a && mine.status !== "idle" ? `Turn off ${a.name}`
-      : S.room && S.room !== ALL ? `Turn off ${S.room}` : "Turn everything off";
+    const mine = S.room === ALL ? null : eng(S.room);
+    // The sign has its own "Turn off" while something's on here.
+    $("#offBtn").classList.toggle("hidden", !!(mine && actById(mine.current) && mine.status !== "idle"));
+    $("#offLabel").textContent = S.room && S.room !== ALL ? `Turn off ${S.room}` : "Turn everything off";
   }
 
-  function activityCard(a) {
+  // -- the sign: what's on, in lights
+  /** An activity's name as sign lettering. Names split at " · ", " - " or ": " (or in the middle, if
+      long) into at most two lines (oneLine: only when it really is long); fit() then widens or squeezes each line to suit the board. */
+  function letters(name, oneLine = false) {
+    let lines = [name];
+    if (!oneLine || name.length > 18) {
+      const m = name.match(/^(.+?)\s*(?: [·|–—-] |: )\s*(.+)$/);
+      if (m) lines = [m[1], m[2]];
+      else if (name.length > 12 && name.includes(" ")) {
+        const words = name.split(" ");
+        let best = 1, gap = Infinity;
+        for (let i = 1; i < words.length; i++) {
+          const g = Math.abs(words.slice(0, i).join(" ").length - words.slice(i).join(" ").length);
+          if (g < gap) { gap = g; best = i; }
+        }
+        lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+      }
+    }
+    const el = h("span", { class: "letters" + (lines.length > 1 ? " two" : "") }, ...lines.map((l) => h("span", {}, l)));
+    if (fitter) fitter.observe(el);
+    return el;
+  }
+  const fitter = window.ResizeObserver ? new ResizeObserver((list) => requestAnimationFrame(() => list.forEach((x) => fit(x.target)))) : null;
+  function fit(el) {
+    const room = el.clientWidth;
+    if (!room) return;                             // on a hidden tab: the observer calls again when it shows
+    if (!el.isConnected) { fitter.unobserve(el); return; }
+    for (const line of el.children) {
+      const width = (w) => { line.style.setProperty("--w", w + "%"); return line.getBoundingClientRect().width; };
+      line.style.removeProperty("font-size");
+      if (width(125) <= room) continue;
+      let lo = 62, hi = 125;
+      if (width(lo) > room) {                      // too long even squeezed: smaller letters
+        const size = parseFloat(getComputedStyle(line).fontSize);
+        line.style.fontSize = Math.floor(size * room / line.getBoundingClientRect().width * 10) / 10 + "px";
+        continue;
+      }
+      while (hi - lo > 1) { const mid = (lo + hi) / 2; width(mid) <= room ? (lo = mid) : (hi = mid); }
+      width(lo);
+    }
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => document.querySelectorAll(".letters").forEach(fit));
+
+  let signsKey = "";
+  function renderSigns() {
+    const order = S.room === ALL ? [...S.rooms, ""] : [S.room, ...(S.room ? [""] : [])];
+    const live = [...new Set(order)].map(eng).filter((e) => actById(e.current) && e.status !== "idle");
+    // Only rebuild when something visible changed, so the bulbs don't stutter with every step.
+    const key = JSON.stringify([S.room, S.activities.length, live.map((e) => { const a = actById(e.current); return [e.room, a.id, a.name, a.description, a.icon, e.status, e.phase === "fix"]; })]);
+    if (key === signsKey) return;
+    signsKey = key;
+    $("#signs").replaceChildren(...(live.length ? live.map(sign) : [h("div", { class: "sign" },
+      h("div", { class: "face" }, letters("Nothing on"), h("span", { class: "sign-note" }, S.activities.length ? "Pick something to start" : "Add an activity in Settings")))]));
+  }
+  function sign(e) {
+    const a = actById(e.current), busy = isBusy(e) || e.phase === "fix" && e.status !== "error";
+    const state = e.status === "error" ? "error" : busy ? "busy" : "on";
+    const note = e.status === "error" ? "Something didn't work. Try Fix." : e.phase === "fix" ? "Fixing…"
+      : e.status === "starting" ? "Starting…" : e.status === "stopping" ? "Turning off…" : a.description || "Tap for the remote";
+    const el = h("div", { class: "sign " + state },
+      h("button", { class: "face", type: "button", "aria-label": `${a.name}. ${note}. Open the remote`, onclick: () => {
+        if (e.room !== S.room) S.sheetRoom = e.room;
+        usesRemote(a) ? window.Marquee.remote.open(null) : openSheet();
+      } }, letters(a.name), h("span", { class: "sign-note" }, note)));
+    return h("div", { class: "sign-block" },
+      S.room === ALL && roomsOn() ? h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(e.room)), roomLabel(e.room)) : null,
+      el,
+      h("div", { class: "sign-acts" },
+        h("button", { class: "ghost", type: "button", onclick: () => openFix(a) }, "Fix"),
+        h("button", { class: "ghost danger", type: "button", disabled: e.status === "stopping", onclick: () => stopRoom(e.room) }, "Turn off")));
+  }
+
+  function activityRow(a) {
     const e = eng(a.room || "");
-    const isCur = e.current === a.id && e.status !== "idle";
-    const busy = isCur && e.status === "starting";
-    const err = isCur && e.status === "error";
-    return h("button", {
-      class: "card" + (isCur && !err ? " active" : "") + (busy ? " busy" : "") + (err ? " error" : ""),
-      onclick: () => startActivity(a),
-    },
-      h("div", { class: "ico" }, iconEl(a.icon)),
-      h("div", { class: "name" }, a.name),
-      a.description ? h("div", { class: "desc" }, a.description) : null,
-      roomsOn() && S.room !== ALL && !a.room ? h("div", { class: "room-tag" }, "Whole house") : null,
-      isCur ? h("span", { class: "badge" }, busy ? "STARTING" : err ? "ERROR" : "ON") : null,
-    );
+    const cur = e.current === a.id && e.status !== "idle";
+    const state = !cur ? "" : e.status === "starting" ? "Starting…" : e.status === "stopping" ? "Turning off…" : e.status === "error" ? "Problem" : "On";
+    return h("button", { class: "act" + (cur ? " current" : "") + (cur && e.status === "error" ? " error" : ""), onclick: () => startActivity(a) },
+      h("span", { class: "ico" }, iconEl(a.icon)),
+      h("span", {},
+        h("div", { class: "name" }, a.name),
+        a.description ? h("div", { class: "desc" }, a.description) : null,
+        roomsOn() && S.room !== ALL && !a.room ? h("div", { class: "room-tag" }, "Whole house") : null),
+      state ? h("span", { class: "state" }, state) : null);
   }
 
   function renderActivities() {
+    renderSigns();
     const grid = $("#activityGrid");
     const acts = S.activities.filter((a) => inRoom(a.room || ""));
-    if (S.room !== ALL || !roomsOn()) { grid.replaceChildren(...acts.map(activityCard)); return; }
+    if (S.room !== ALL || !roomsOn()) { grid.replaceChildren(...acts.map(activityRow)); return; }
     const groups = [...S.rooms, ""].map((r) => [r, acts.filter((a) => (a.room || "") === r)]).filter(([, l]) => l.length);
-    grid.replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(r)), roomLabel(r)), ...l.map(activityCard)]));
+    grid.replaceChildren(...groups.flatMap(([r, l]) => [h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(r)), roomLabel(r)), ...l.map(activityRow)]));
   }
 
   // -- where to go next
@@ -331,12 +398,15 @@
       openSheet(); renderSheet();
       return attempt(ALL, was, api("/api/all-off", "POST"));
     }
-    const room = S.room, e = eng(room), before = { ...e };
-    S.sheetRoom = room;
-    setEng(room, { steps: [], status: "stopping" });
-    openSheet(); renderSheet();
-    attempt(room, before, api((e.current ? "/api/activity/stop" : "/api/all-off") + q(room), "POST"));
+    stopRoom(S.room);
   });
+  function stopRoom(room) {
+    const e = eng(room), before = { ...e };
+    S.sheetPinned = true; S.sheetRoom = room;
+    setEng(room, { steps: [], status: "stopping" });
+    openSheet(); renderSheet(); renderActivities();
+    attempt(room, before, api((e.current ? "/api/activity/stop" : "/api/all-off") + q(room), "POST"));
+  }
 
   // -- progress sheet
   function openSheet() { clearTimeout(sheetTimer); $("#sheetWrap").classList.add("open"); $("#sheetWrap").setAttribute("aria-hidden", "false"); }
@@ -495,7 +565,6 @@
     $("#fixAll").onclick = () => go(null);
     $("#fixModal").classList.remove("hidden");
   }
-  $("#fixBtn").addEventListener("click", () => openFix());
   $("#sheetFix").addEventListener("click", () => { closeSheet(); openFix(actById(eng(S.sheetRoom).current)); });
   $("#fixClose").addEventListener("click", () => $("#fixModal").classList.add("hidden"));
   $("#argsClose").addEventListener("click", () => $("#argsModal").classList.add("hidden"));
@@ -554,15 +623,15 @@
 
     const chips = [];
     if (d.error) chips.push(h("span", { class: "chip warn" }, d.error));
-    if (s.online === false) chips.push(h("span", { class: "chip warn" }, "offline"));
-    chips.push(h("span", { class: "chip" + (s.assumed ? " assumed" : "") }, power + (s.assumed ? " (assumed)" : "")));
-    if (s.input) chips.push(h("span", { class: "chip" }, "input: " + s.input));
-    if (s.volume != null) chips.push(h("span", { class: "chip" }, "vol " + s.volume));
-    if (s.muted) chips.push(h("span", { class: "chip warn" }, "muted"));
+    if (s.online === false) chips.push(h("span", { class: "chip warn" }, "Offline"));
+    chips.push(h("span", { class: "chip" + (s.assumed ? " assumed" : "") }, power.replace(/^./, (x) => x.toUpperCase()) + (s.assumed ? " (assumed)" : "")));
+    if (s.input) chips.push(h("span", { class: "chip" }, "Input " + s.input));
+    if (s.volume != null) chips.push(h("span", { class: "chip" }, "Volume " + s.volume));
+    if (s.muted) chips.push(h("span", { class: "chip warn" }, "Muted"));
     if (s.app) chips.push(h("span", { class: "chip" }, s.app));
-    if (s.scene) chips.push(h("span", { class: "chip" }, "scene: " + s.scene));
+    if (s.scene) chips.push(h("span", { class: "chip" }, "Scene " + s.scene));
     if (s.brightness != null) chips.push(h("span", { class: "chip" }, s.brightness + "%"));
-    if (s.lamp_hours != null) chips.push(h("span", { class: "chip" }, s.lamp_hours + " lamp h"));
+    if (s.lamp_hours != null) chips.push(h("span", { class: "chip" }, s.lamp_hours + " lamp hours"));
     if (s.sound_mode) chips.push(h("span", { class: "chip" }, s.sound_mode));
     if (s.player_status && s.player_status !== power) chips.push(h("span", { class: "chip" }, s.player_status.replace(/_/g, " ")));
 
@@ -604,18 +673,17 @@
         h("div", { class: "dev-ico" }, iconEl(d.icon, "remote")),
         h("div", { class: "dev-main" },
           h("div", { class: "dev-name" }, d.name),
-          h("div", { class: "dev-type" }, d.type + (d.room ? " · " + d.room : ""))),
+          h("div", { class: "chips" }, chips)),
         hasPower ? h("button", {
           class: "pwr " + power, "aria-label": `Power ${d.name}`,
           onclick: () => send(power === "on" || power === "warming" ? "power_off" : "power_on"),
         }, icon("i-power")) : null,
       ),
-      h("div", { class: "chips" }, chips),
       (powerButtons.length || cmdButtons.length || inputSel || sync) ? h("details", { class: "dev-more",
         ontoggle: (e) => { if (e.target.open && inputSel) loadInputs(d.id); } },
         h("summary", {}, "Controls"),
         h("div", { class: "cmds" }, ...powerButtons, inputSel, ...cmdButtons, sync,
-          d.can_read_state ? h("button", { onclick: () => run(api(`/api/devices/${encodeURIComponent(d.id)}/refresh`, "POST")) }, "↻ refresh") : null),
+          d.can_read_state ? h("button", { onclick: () => run(api(`/api/devices/${encodeURIComponent(d.id)}/refresh`, "POST")) }, "refresh") : null),
       ) : null,
     );
     card._html = card.innerHTML;
@@ -641,7 +709,7 @@
   // ---------------------------------------------------------------- tabs
   const viewListeners = [];
   function showView(name) {
-    S.view = name;
+    S.view = name; document.body.dataset.view = name;
     const tabName = name === "log" ? "settings" : name;          // the log lives under Settings
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x.dataset.view === tabName));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
@@ -662,7 +730,7 @@
 
   // Shared helpers for settings.js
   window.Marquee = {
-    api, h, icon, iconEl, toast, run, S, ALL, eng, openFix, inRoom: (r) => inRoom(r || ""), roomsOn: () => roomsOn(),
+    letters, api, h, icon, iconEl, toast, run, S, ALL, eng, openFix, inRoom: (r) => inRoom(r || ""), roomsOn: () => roomsOn(),
     authHeaders: () => (token ? { Authorization: "Bearer " + token } : {}),
     setToken: (t) => { token = t || null; if (t) safeSet("marquee.token", t); else try { localStorage.removeItem("marquee.token"); } catch { /* ignore */ } connect(); },
     offButton: () => $("#offBtn").click(),

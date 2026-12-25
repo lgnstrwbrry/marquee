@@ -115,7 +115,7 @@ activities:
   `/api/activity/stop`, `/api/activity/cancel`, `/api/all-off` and `/api/remote/...`; without it,
   stop and all-off act on every room.
   Give a room an icon under **Settings → Devices → Rooms**: a built-in one or your own image.
-- **Fix:** if a device didn't turn on or didn't switch input, tap **Something not right? Fix**
+- **Fix:** if a device didn't turn on or didn't switch input, tap **Fix** under the sign
   (also on the remote, and on the progress sheet when a step failed). Pick the device and Marquee
   sends its start commands again, including power on even if it thinks the device is already on;
   or resend the whole start sequence. Devices that are only the activity's volume, playback or navigation device (no step
@@ -130,8 +130,9 @@ activities:
   learned IR codes named like inputs (`input_hdmi1`, `hdmi2`...). Tap ↻ to ask the device again;
   **Other…** takes any code. Each device's **Controls** in the Devices tab has the same list for
   switching by hand. API: `GET /api/devices/{id}/inputs`.
-- **Themes:** Marquee (amber), Midnight, Velvet, Emerald, OLED black and Daylight, under
-  **Settings → System → Appearance**. Each phone can pick its own; **Use … on every phone** sets
+- **Themes:** Marquee (amber), Midnight, Velvet, Emerald, Lagoon, Drive-in, Neon, Silver screen,
+  OLED black, Lights out (deep red only, easy on dark-adapted eyes), Daylight and Popcorn, under
+  **Settings → System → Appearance**. Palettes live in `marquee/web/theme.js`. Each phone can pick its own; **Use … on every phone** sets
   the default (`server.theme` in the config).
 - **Steps** support `retries`, `retry_delay`, `continue_on_error`, `label`, and `when: {device, key, equals}`.
 - Starting a new activity **cancels** one that's still running. The current activity survives restarts.
@@ -174,7 +175,7 @@ The Remote tab follows the iOS Remote app: a **touchpad** (true swipe gestures o
 
 **Volume slider.** Under the volume buttons, a slider sets the level directly on devices that take an absolute level (Integra, Denon/Marantz, Yamaha, Anthem, NAD, LG webOS, Sony Bravia). It covers the device's own range, capped by its `max_volume` safety limit, and sends once when you let go. IR devices such as an amp on a BroadLink only have up/down, so they keep the buttons.
 
-**Getting around.** Start an activity and its remote opens right away, with the progress on top; if something fails, the problem stays on screen with Fix. After an update, open phones load the new app by themselves. Opening the app while an activity is on goes straight to its remote, Stop on the remote returns to Activities, and tapping the status at the top jumps to the remote from anywhere. The activity log is under Settings → System → Logs.
+**Getting around.** The sign at the top of Activities shows what's on: tap it for the remote, or use Fix and Turn off under it. Its bulbs chase while something is starting. Start an activity and its remote opens right away, with the progress on top; if something fails, the problem stays on screen with Fix. After an update, open phones load the new app by themselves. Opening the app while an activity is on goes straight to its remote, Off on the remote returns to Activities, and tapping the status at the top jumps to the remote from anywhere. The activity log is under Settings → System → Logs.
 
 **Zidoo.** While the Zidoo's built-in player is playing, Now Playing shows the movie or show name, the year (or season and episode) and the **poster** from the Zidoo's own poster wall, with scrubbing, ±10 s and **previous/next chapter** buttons. Chapters use the Zidoo's chapter command where the firmware has it; older firmware rejects that ("InvalidURL"), so Marquee switches to the player's Next/Previous keys, which move by chapter during playback. A file that isn't in the Zidoo's library still shows its file name and progress, just without a poster. Any activity that includes a Zidoo gets its **Menu** and **Pop-up** (disc pop-up menu) buttons: on the button row when the Zidoo is the Navigation device, otherwise as "Zidoo menu" and "Zidoo pop-up menu" buttons under the remote.
 

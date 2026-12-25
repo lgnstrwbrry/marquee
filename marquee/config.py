@@ -222,7 +222,8 @@ class ServerConfig(BaseModel):
     theme: str = "marquee"
 
 
-THEMES = ["marquee", "midnight", "velvet", "emerald", "oled", "daylight"]
+THEMES = ["marquee", "midnight", "velvet", "emerald", "lagoon", "drivein", "neon", "silver", "oled", "lightsout",
+          "daylight", "popcorn"]
 
 
 class RoomConfig(BaseModel):
