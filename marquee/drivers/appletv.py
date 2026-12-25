@@ -48,6 +48,44 @@ _PAIR_HINT = {
 }
 
 
+_NOTE_UNPAIRED = ("Marquee can control this Apple TV but can't see what's playing. That needs a second pairing "
+                  "(AirPlay): pair again and enter both PINs.")
+_NOTE_REFUSED = ("Marquee can control this Apple TV but can't see what's playing, because the Apple TV refused the "
+                 "AirPlay pairing. Pair again and enter both PINs.")
+_PAIR_TIMEOUT = 180  # seconds a PIN prompt may stay unanswered before normal polling resumes
+
+
+class _NamedHttp:
+    """Adds our name to AirPlay pairing requests. Newer tvOS (26.4 and later) accepts a request
+    without one but never shows the PIN, and pyatv 0.18 doesn't send it (postlund/pyatv#2894)."""
+
+    def __init__(self, http) -> None:
+        self._http = http
+
+    def __getattr__(self, name):
+        return getattr(self._http, name)
+
+    async def post(self, path, headers=None, **kwargs):
+        return await self._http.post(path, headers={"X-Apple-Client-Name": "Marquee", **(headers or {})}, **kwargs)
+
+
+def _name_airplay_pairing() -> None:
+    """Make pyatv's AirPlay pairing use _NamedHttp (once; does nothing if pyatv's internals moved)."""
+    try:
+        from pyatv.protocols.airplay import pairing
+        original = pairing.pair_setup
+    except (ImportError, AttributeError):
+        return
+    if getattr(original, "named", False):
+        return
+
+    def pair_setup(auth_type, connection):
+        return original(auth_type, _NamedHttp(connection))
+
+    pair_setup.named = True
+    pairing.pair_setup = pair_setup
+
+
 async def _close_quietly(handler) -> None:
     try:
         await handler.close()
@@ -105,12 +143,30 @@ class AppleTVDriver(Driver):
             import pyatv
             from pyatv.const import Protocol
 
-            conf = await self._scan()
-            for proto in _PAIR_PROTOCOLS:
-                if creds := self._creds(proto):
-                    conf.set_credentials(getattr(Protocol, proto), creds)
-            atv = await pyatv.connect(conf, asyncio.get_running_loop())
+            async def connect(protocols):
+                conf = await self._scan()
+                for proto in protocols:
+                    if creds := self._creds(proto):
+                        conf.set_credentials(getattr(Protocol, proto), creds)
+                return await pyatv.connect(conf, asyncio.get_running_loop())
+
+            # What's playing travels over AirPlay, and only with a pairing.
+            note = None if self._creds("AirPlay") else _NOTE_UNPAIRED
+            try:
+                atv = await connect(_PAIR_PROTOCOLS)
+            except Exception as e:
+                if note or isinstance(e, DriverError):
+                    raise
+                # A refused AirPlay pairing fails the whole connection. The remote control half
+                # doesn't need it, so keep that working.
+                self.log.warning("Apple TV: connecting without AirPlay (no Now Playing): %s", e)
+                try:
+                    atv = await connect(("Companion",))
+                except Exception:
+                    raise e from None
+                note = _NOTE_REFUSED
             self._atv = atv
+            self.update(media_note=note)
             self._wire(atv)
             self.update(online=True)
             self._read_power(atv)
@@ -133,13 +189,17 @@ class AppleTVDriver(Driver):
             def focusstate_update(self, _old, new):
                 drv.update(keyboard_focused=new.name == "Focused")
 
+            # Only the current connection counts: a late goodbye from one we already replaced
+            # must not throw away the new one.
             def connection_lost(self, exc):
-                drv.log.info("Apple TV connection lost: %s", exc)
-                drv._atv = None
-                drv.update(online=False)
+                if drv._atv is atv:
+                    drv.log.info("Apple TV connection lost: %s", exc)
+                    drv._atv = None
+                    drv.update(online=False)
 
             def connection_closed(self):
-                drv._atv = None
+                if drv._atv is atv:
+                    drv._atv = None
 
         self._listener = L()
         for attr in ("push_updater", "power", "keyboard"):
@@ -173,15 +233,18 @@ class AppleTVDriver(Driver):
         subtitle = " · ".join(x for x in (p.series_name, p.artist, p.album) if x)
         if p.season_number and p.episode_number:
             subtitle = (subtitle + " · " if subtitle else "") + f"S{p.season_number} E{p.episode_number}"
+        media_state = {"playing": "playing", "paused": "paused", "loading": "playing", "seeking": "playing"}.get(state, "idle")
+        # Some apps say they're playing but not what: show the app rather than nothing.
+        title = p.title or (app if media_state != "idle" else None)
         self.update(
-            media_state={"playing": "playing", "paused": "paused", "loading": "playing", "seeking": "playing"}.get(state, "idle"),
-            media_title=p.title,
+            media_state=media_state,
+            media_title=title,
             media_subtitle=subtitle or None,
-            media_app=app,
+            media_app=app if app != title else None,
             media_position=p.position,
             media_duration=p.total_time,
             media_updated_at=time.time(),
-            artwork_id=p.hash if p.title else None,
+            artwork_id=p.hash if title else None,
             app=app,
         )
 
@@ -209,7 +272,9 @@ class AppleTVDriver(Driver):
 
     async def refresh(self) -> None:
         if self._pairing:  # leave the Apple TV alone while it shows a PIN
-            return
+            if time.monotonic() - self._pairing["since"] < _PAIR_TIMEOUT:
+                return
+            await self._cancel_pairing()  # the prompt was closed without a PIN
 
         async def q(atv):
             self._read_power(atv)
@@ -233,13 +298,19 @@ class AppleTVDriver(Driver):
         await self._cancel_pairing()
         self._drop()  # a live session can make the Apple TV refuse pair-setup
         conf = await self._scan()
-        todo, disabled = [], []
+        todo, disabled, notes = [], [], []
         for p in _PAIR_PROTOCOLS:
             svc = conf.get_service(getattr(Protocol, p))
             if svc is None:
                 continue
             req = getattr(getattr(svc, "pairing", None), "name", None)  # pyatv PairingRequirement
-            if req in ("NotNeeded", "Unsupported"):
+            # An Apple TV open to everyone says AirPlay needs no pairing. That's true for sending
+            # it video, but it only tells paired devices what's playing.
+            is_tv = str((getattr(svc, "properties", None) or {}).get("model", "")).startswith("AppleTV")
+            if req == "Unsupported" and p == "AirPlay":
+                notes.append("Now Playing isn't available, because the Apple TV only lets its own user connect over "
+                             "AirPlay. " + _PAIR_HINT["AirPlay"] + ".")
+            if req == "Unsupported" or (req == "NotNeeded" and not (p == "AirPlay" and is_tv)):
                 continue
             if req == "Disabled":
                 disabled.append(p)
@@ -249,16 +320,23 @@ class AppleTVDriver(Driver):
             if disabled:
                 raise DriverError(f"the Apple TV has pairing turned off for {' and '.join(disabled)}. "
                                   + _PAIR_HINT["AirPlay"])  # both follow the Allow Access setting
-            return {"done": True, "message": "This Apple TV doesn't ask for pairing, so there's no PIN to enter."}
-        self._pairing = {"conf": conf, "todo": todo, "total": len(todo), "handler": None}
+            return {"done": True, "message": " ".join(
+                ["This Apple TV doesn't ask for pairing, so there's no PIN to enter.", *notes])}
+        if disabled:
+            notes.append(f"The Apple TV has {' and '.join(disabled)} pairing turned off. " + _PAIR_HINT["AirPlay"] + ".")
+        self._pairing = {"conf": conf, "todo": todo, "total": len(todo), "handler": None, "notes": notes,
+                         "since": time.monotonic()}
         return await self._pair_next(pyatv, Protocol)
 
     async def _pair_next(self, pyatv, Protocol) -> dict[str, Any]:
         st = self._pairing
         proto = st["todo"][0]
         handler = None
+        st["since"] = time.monotonic()
+        if proto == "AirPlay":
+            _name_airplay_pairing()
         try:
-            handler = await pyatv.pair(st["conf"], getattr(Protocol, proto), asyncio.get_running_loop())
+            handler = await pyatv.pair(st["conf"], getattr(Protocol, proto), asyncio.get_running_loop(), name="Marquee")
             await asyncio.wait_for(handler.begin(), 20)
         except Exception as e:
             if handler is not None:
@@ -268,7 +346,8 @@ class AppleTVDriver(Driver):
         st["handler"] = handler
         step = st["total"] - len(st["todo"]) + 1
         return {"needs_code": True, "step": proto,
-                "message": f"Enter the 4-digit PIN shown on the Apple TV ({proto}, step {step} of {st['total']})."}
+                "message": f"Enter the 4-digit PIN shown on the Apple TV ({proto}, step {step} of {st['total']})."
+                           + (" This is a new PIN, for showing what's playing." if proto == "AirPlay" and step > 1 else "")}
 
     async def pair_finish(self, code: str | None = None) -> dict[str, Any]:
         import pyatv
@@ -299,7 +378,7 @@ class AppleTVDriver(Driver):
             return await self._pair_next(pyatv, Protocol)
         self._pairing = None
         self._drop()  # reconnect with the new credentials
-        return {"done": True, "message": "Apple TV paired."}
+        return {"done": True, "message": " ".join(["Apple TV paired.", *st["notes"]])}
 
     def _pair_error(self, proto: str, e: BaseException, stage: str) -> DriverError:
         """Turn whatever pyatv raised into a message the person can act on (traceback goes to the log)."""

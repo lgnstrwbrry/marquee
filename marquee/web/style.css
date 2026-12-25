@@ -227,6 +227,8 @@ input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offs
 .np { --raised-2: rgba(127, 127, 127, .35); }
 .np :is(.np-sub, .np-times) { color: var(--text); opacity: .8; }
 :is([data-theme="daylight"], [data-theme="popcorn"]) .np::before { opacity: .2; }
+.np-note { font-size: 15px; }
+.np-note .ghost { align-self: flex-start; background: var(--raised-2); }
 .np-top { display: flex; gap: 16px; align-items: center; }
 .np-art { width: 92px; height: 92px; border-radius: 6px; background: var(--raised-2); flex: none; display: grid; place-items: center; color: var(--muted); overflow: hidden; }
 .np-art.poster { width: 88px; height: 132px; }

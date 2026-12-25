@@ -277,3 +277,127 @@ def test_pyatv_pairing_crypto_works_with_installed_srptools():
     legacy = LegacySRPAuthHandler(new_credentials())
     legacy.initialize()
     legacy.step1("pyatv", "1234")  # legacy AirPlay pairing uses the same session class
+
+
+# -- what's playing: never missing without saying why ---------------------------------------------
+
+async def test_says_why_now_playing_is_missing_until_airplay_is_paired(atv):
+    d, _, _ = atv
+    d.save_credential("companion", "c")
+    await d.refresh()
+    assert "enter both PINs" in d.state["media_note"]
+    d.save_credential("airplay", "a")
+    d._drop()
+    await d.refresh()
+    assert d.state["media_note"] is None
+
+
+async def test_refused_airplay_pairing_keeps_the_remote_working(atv, monkeypatch):
+    d, fake, _ = atv
+    for p in ("companion", "airplay"):
+        d.save_credential(p, p)
+    confs = []
+
+    async def scan(loop, hosts=None, timeout=5):
+        confs.append(FakeConf())
+        return [confs[-1]]
+
+    async def connect(c, loop):
+        if Protocol.AirPlay in c.creds:
+            raise pyatv.exceptions.ProtocolError("Failed to set up remote control channel")
+        return fake
+
+    monkeypatch.setattr(pyatv, "scan", scan)
+    monkeypatch.setattr(pyatv, "connect", connect)
+    await d.execute("select")
+    assert ("rc.select", ()) in fake.log and "refused" in d.state["media_note"]
+
+
+async def test_app_that_gives_no_title_still_shows(atv):
+    d, fake, _ = atv
+    await d.refresh()
+    fake.push_updater.listener.playstatus_update(None, playing(None, DeviceState.Playing, 5))
+    assert d.state["media_title"] == "Netflix" and d.state["media_app"] is None
+    fake.push_updater.listener.playstatus_update(None, playing(None, DeviceState.Idle, None))
+    assert d.state["media_title"] is None
+
+
+async def test_late_goodbye_from_an_old_connection_is_ignored(atv, monkeypatch):
+    d, fake, _ = atv
+    await d.refresh()
+    old = fake.push_updater.listener
+    d._drop()
+    new = FakeATV()
+
+    async def connect(c, loop):
+        return new
+
+    monkeypatch.setattr(pyatv, "connect", connect)
+    await d.refresh()
+    old.connection_closed()
+    old.connection_lost(Exception("late"))
+    assert d._atv is new and d.state["online"] is True
+
+
+async def test_airplay_is_paired_even_when_open_to_everyone(atv, monkeypatch):
+    d, _, conf = atv
+    PR = pyatv.const.PairingRequirement
+    services = {Protocol.Companion: SimpleNamespace(pairing=PR.Mandatory, properties={}),
+                Protocol.AirPlay: SimpleNamespace(pairing=PR.NotNeeded, properties={"model": "AppleTV14,1"})}
+    monkeypatch.setattr(conf, "get_service", lambda p: services.get(p))
+    assert "step 1 of 2" in (await d.pair_start())["message"]
+    assert "what's playing" in (await d.pair_finish("1234"))["message"]
+    services[Protocol.AirPlay].pairing = PR.Unsupported
+    await d.pair_start()
+    r = await d.pair_finish("1234")
+    assert r["done"] and "Allow Access" in r["message"]
+
+
+async def test_abandoned_pin_prompt_does_not_stop_polling(atv, monkeypatch):
+    d, fake, _ = atv
+    await d.pair_start()
+    d._pairing["since"] -= 1000
+    await d.refresh()
+    assert d._pairing is None and d.state["online"] is True
+
+
+async def test_airplay_pin_request_carries_our_name():
+    """Against the real pyatv: without X-Apple-Client-Name, newer tvOS never shows the PIN."""
+    import asyncio
+
+    from pyatv.auth import hap_tlv8
+    from pyatv.conf import AppleTV, ManualService
+
+    from marquee.drivers.appletv import _name_airplay_pairing
+
+    seen = []
+
+    async def serve(reader, writer):
+        try:
+            while head := await reader.readuntil(b"\r\n\r\n"):
+                lines = head.decode().split("\r\n")
+                hdr = {k.lower(): v for k, v in (x.split(": ", 1) for x in lines[1:] if ": " in x)}
+                await reader.readexactly(int(hdr.get("content-length", 0)))
+                seen.append((lines[0].split()[1], hdr.get("x-apple-client-name")))
+                body = b"" if "pin-start" in lines[0] else hap_tlv8.write_tlv(
+                    {hap_tlv8.TlvValue.Salt: b"s" * 16, hap_tlv8.TlvValue.PublicKey: b"k" * 384})
+                writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n"
+                             b"Content-Type: application/octet-stream\r\n\r\n" % len(body) + body)
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    conf = AppleTV("127.0.0.1", "TV")
+    conf.add_service(ManualService("id", Protocol.AirPlay, server.sockets[0].getsockname()[1],
+                                   {"features": "0x4A7FCA00,0xBC356BD0", "model": "AppleTV14,1"}))
+    _name_airplay_pairing()
+    _name_airplay_pairing()  # safe to repeat
+    handler = await pyatv.pair(conf, Protocol.AirPlay, asyncio.get_running_loop(), name="Marquee")
+    try:
+        await handler.begin()
+    finally:
+        await handler.close()
+        server.close()
+    assert seen == [("/pair-pin-start", "Marquee"), ("/pair-setup", "Marquee")]

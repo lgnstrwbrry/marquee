@@ -692,6 +692,17 @@
     renderEditor();
   }
 
+  /** Open a device's settings from elsewhere in the app (the remote's Pair button). */
+  M.editDevice = async (id) => {
+    M.showView("settings");
+    if (M.S.view !== "settings") return;            // unsaved changes there, and they chose to keep them
+    try {
+      await load(true);
+      const dev = (cfg.devices || []).find((d) => d.id === id);
+      if (dev) { tab = "devices"; openDevice(dev); }
+    } catch (e) { toast(e.message, true); }
+  };
+
   function header(title, onBack, extra) {
     return h("div", { class: "ed-head" },
       h("button", { class: "ibtn", "aria-label": "Back", onclick: onBack }, icon("i-back")),
@@ -820,7 +831,7 @@
       let r = await api(base + "/start", "POST");
       while (r.needs_code) {
         const code = prompt(r.message);
-        if (code == null) { editor.test = null; return renderEditor(); }
+        if (code == null) { editor.test = { ok: false, error: "Pairing stopped before it finished. Tap Pair to start again." }; return renderEditor(); }
         // One attempt per tap: restarting on our own after a failure counts against the
         // device's limit (the Apple TV answers with a growing BackOff).
         r = await api(base + "/finish", "POST", { code });

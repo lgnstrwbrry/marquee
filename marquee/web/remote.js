@@ -79,6 +79,17 @@
     return { act: a, dev: null, nav: steerable(S.devices[c.navigation]), tr: S.devices[c.transport], vol: avol };
   }
 
+  /** Whose Now Playing to show: the device picked above, else the activity's playback device, else
+      any other player in the activity that's playing something. With nothing playing anywhere, one
+      that can explain why it can't tell (media_note). */
+  function npDevice() {
+    const { act, dev, nav, tr } = devices();
+    const list = (dev ? [dev] : [tr, nav, ...((act && act.devices) || []).map((id) => S.devices[id]).filter(steerable)])
+      .filter((d) => has(d, "now_playing"));
+    const st = (d) => d.state || {};
+    return list.find((d) => st(d).media_title) || list.find((d) => st(d).media_note && st(d).power !== "off") || null;
+  }
+
   function live() {
     if (target && !S.devices[target]) target = null;  // device removed
     return activityLive() || !!target;
@@ -101,9 +112,9 @@
   // --------------------------------------------------------------- render
   function signature() {
     const { act, nav, tr, vol } = devices();
-    const st = (tr && tr.state) || {};
+    const np = npDevice(), st = (np && np.state) || {};
     return JSON.stringify([target, activityLive(), act && act.id, nav && nav.id, tr && tr.id, vol && vol.id, mode,
-      !!st.media_title, !!(nav && nav.state && nav.state.keyboard_focused)]);
+      np && np.id, !!st.media_title, st.media_title ? "" : st.media_note, !!(nav && nav.state && nav.state.keyboard_focused)]);
   }
 
   function render() {
@@ -155,7 +166,7 @@
             else M.offButton();
           } }, "Off")));
 
-    const playing = nowPlaying(tr);
+    const playing = nowPlaying(npDevice());
     $("#remote").classList.toggle("two", !!playing);     // wide screens: now playing sits beside the controls
     put($("#remote"),
       picker(),
@@ -185,7 +196,7 @@
   function refresh() {
     if (!live()) return render();
     if (signature() !== shape) return render();
-    const { tr, vol } = devices();
+    const { vol } = devices(), tr = npDevice();
     // volume
     const vs = (vol && vol.state) || {};
     const vn = $("#volNum");
@@ -215,7 +226,10 @@
 
   // --------------------------------------------------------------- now playing
   function nowPlaying(tr) {
-    if (!has(tr, "now_playing") || !(tr.state || {}).media_title) return null;
+    if (!tr) return null;
+    if (!(tr.state || {}).media_title) return h("div", { class: "np np-note" },
+      h("div", {}, tr.state.media_note),
+      h("button", { class: "ghost", onclick: () => M.editDevice(tr.id) }, `Pair ${tr.name}`));
     const range = h("input", {
       type: "range", id: "npRange", min: 0, max: 1000, value: 0, step: 1,
       oninput: (e) => { scrubbing = true; paint(e.target); const d = (tr.state || {}).media_duration || 0; $("#npPos").textContent = fmt(d * e.target.value / 1000); },
@@ -245,7 +259,7 @@
   }
 
   function tick() {
-    const { tr } = devices();
+    const tr = npDevice();
     const st = (tr && tr.state) || {};
     const r = $("#npRange");
     if (!r) return;
