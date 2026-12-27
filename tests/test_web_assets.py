@@ -3,16 +3,17 @@
 import re
 from pathlib import Path
 
-from marquee.config import THEMES
+from marquee.config import STYLES, THEMES
 
 WEB = Path(__file__).parent.parent / "marquee" / "web"
 
 
-def palettes() -> dict[str, dict[str, str]]:
+def palettes(name: str = "THEMES") -> dict[str, dict[str, str]]:
     js = (WEB / "theme.js").read_text(encoding="utf-8")
-    block = js[js.index("const THEMES = {"):js.index("const get =")]
+    start = js.index(f"const {name} = {{")
+    block = js[start:js.index("\n  };", start)]
     return {m[1]: dict(re.findall(r'(\w+): "(#[0-9a-f]{6})"', m[2]))
-            for m in re.finditer(r"^\s+(\w+):\s+\{(.+)\},$", block, re.M)}
+            for m in re.finditer(r'^\s+"?(\w+)"?:\s+\{(.+)\},$', block, re.M)}
 
 
 def contrast(a: str, b: str) -> float:
@@ -28,8 +29,27 @@ def test_server_and_app_offer_the_same_themes():
     assert sorted(palettes()) == sorted(THEMES)
 
 
+def test_every_style_has_its_files_and_they_ship():
+    styles = palettes("STYLES")
+    assert list(styles) == STYLES
+    for name in STYLES:
+        assert (WEB / "styles" / f"{name}.webp").is_file(), f"no picture of {name} for Settings"
+        assert name == "marquee" or (WEB / "styles" / f"{name}.css").is_file(), name
+    assert '"web/styles/*"' in (WEB.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_style_files_only_use_bundled_files():
+    """No fonts or pictures from the internet: Marquee has to look right with no connection."""
+    for css in (WEB / "styles").glob("*.css"):
+        text = css.read_text(encoding="utf-8")
+        assert text.count("{") == text.count("}"), css.name
+        for url in re.findall(r"""url\(["']?([^"')]+)""", text):
+            assert url.startswith(("data:", "%23")) or (css.parent / url).is_file(), f"{css.name}: {url}"
+
+
 def test_every_theme_is_readable():
-    for name, t in palettes().items():
+    looks = {**palettes(), **{k: v for k, v in palettes("STYLES").items() if k != "marquee"}}
+    for name, t in looks.items():
         pairs = [("text", "bg"), ("text", "raised"), ("muted", "bg"), ("muted", "raised"),
                  ("accent", "bg"), ("accent", "raised"), ("ink", "sign")]
         for fg, bg in pairs:

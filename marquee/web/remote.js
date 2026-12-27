@@ -40,7 +40,12 @@
     return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
   };
   /** Fill a slider's track up to its thumb. */
-  const paint = (r) => r.style.setProperty("--p", ((r.value - r.min) / ((r.max - r.min) || 1) * 100) + "%");
+  /** How far along a slider is, for its fill and (--v, 0 to 1) for the volume meter some styles have. */
+  const paint = (r) => {
+    const v = (r.value - r.min) / ((r.max - r.min) || 1), box = r.closest(".vol-wrap");
+    r.style.setProperty("--p", v * 100 + "%"); r.style.setProperty("--v", v);
+    if (box) box.style.setProperty("--v", v);
+  };
   const vibrate = () => navigator.vibrate && navigator.vibrate(8);
 
   function send(dev, command, args) {
@@ -417,7 +422,7 @@
       { class: "round", "aria-label": action === "volume_up" ? "Volume up" : "Volume down" },
       () => send(vol, action), icon(action === "volume_up" ? "i-plus" : "i-minus"));
     const buttons = h("div", { class: "vol" }, rep("volume_down"),
-      h("div", { class: "vol-read" },
+      h("div", { class: "vol-read" }, h("span", { class: "gauge", "aria-hidden": "true" }),
         h("div", { class: "vol-num", id: "volNum" }, "--"),
         h("button", { class: "mute", id: "muteBtn", onclick: () => send(vol, can(vol, "mute_toggle") ? "mute_toggle" : "mute") }, "Mute")),
       rep("volume_up"));

@@ -220,10 +220,13 @@ class ServerConfig(BaseModel):
     update_channel: str | None = None
     #: Colour theme every phone uses unless it picks its own (see THEMES).
     theme: str = "marquee"
+    #: Style every phone uses unless it picks its own (see STYLES).
+    style: str = "marquee"
 
 
 THEMES = ["marquee", "midnight", "velvet", "emerald", "lagoon", "drivein", "neon", "silver", "oled", "lightsout",
           "daylight", "popcorn"]
+STYLES = ["marquee", "glass", "60s", "70s", "80s", "90s", "00s"]
 
 
 class RoomConfig(BaseModel):
@@ -246,6 +249,8 @@ class AppConfig(BaseModel):
     def _check_refs(self) -> "AppConfig":
         if self.server.theme not in THEMES:
             raise ValueError(f"server.theme must be one of {THEMES}")
+        if self.server.style not in STYLES:
+            raise ValueError(f"server.style must be one of {STYLES}")
         names = [r.name.strip() for r in self.rooms]
         if len(names) != len(set(names)):
             raise ValueError("rooms: each room can only be listed once")

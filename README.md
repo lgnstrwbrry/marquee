@@ -130,7 +130,12 @@ activities:
   learned IR codes named like inputs (`input_hdmi1`, `hdmi2`...). Tap ↻ to ask the device again;
   **Other…** takes any code. Each device's **Controls** in the Devices tab has the same list for
   switching by hand. API: `GET /api/devices/{id}/inputs`.
-- **Themes:** Marquee (amber), Midnight, Velvet, Emerald, Lagoon, Drive-in, Neon, Silver screen,
+- **Styles:** what the app is made of. **Marquee** (the lit theatre sign), **Glassmorphism**, or a decade:
+  **1960s** (teak, brass and a tuning dial), **1970s** (corduroy, aluminum and needle meters), **1980s** (neon,
+  laminate and video tapes), **1990s** (see-through plastic, an LCD and CDs) or **2000s** (piano black, chrome
+  and gel). Under **Settings → System → Appearance**. Each phone can pick its own; **Use … on every phone** sets the default
+  (`server.style` in the config). Each one is a file in `marquee/web/styles/`, on top of `base.css`.
+- **Color themes** go with the Marquee style: Marquee (amber), Midnight, Velvet, Emerald, Lagoon, Drive-in, Neon, Silver screen,
   OLED black, Lights out (deep red only, easy on dark-adapted eyes), Daylight and Popcorn, under
   **Settings → System → Appearance**. Palettes live in `marquee/web/theme.js`. Each phone can pick its own; **Use … on every phone** sets
   the default (`server.theme` in the config).

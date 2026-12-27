@@ -136,8 +136,8 @@
       case "hello":
         if (outdated(ev.version)) return;
         S.title = ev.title; S.activities = ev.activities; S.rooms = ev.rooms || [];
-        S.roomIcons = ev.room_icons || {}; S.theme = ev.theme || "marquee";
-        if (window.MarqueeTheme) window.MarqueeTheme.setDefault(S.theme);
+        S.roomIcons = ev.room_icons || {}; S.theme = ev.theme || "marquee"; S.style = ev.style || "marquee";
+        if (window.MarqueeTheme) { window.MarqueeTheme.setDefault(S.theme); window.MarqueeTheme.setDefaultStyle(S.style); }
         S.engines = {};
         for (const [r, snap] of Object.entries((ev.activity && ev.activity.rooms) || {})) setEng(r, snap);
         if (ev.activity && ev.activity.room != null) setEng(ev.activity.room, ev.activity);
@@ -269,7 +269,7 @@
         lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
       }
     }
-    const el = h("span", { class: "letters" + (lines.length > 1 ? " two" : "") }, ...lines.map((l) => h("span", {}, l)));
+    const el = h("span", { class: "letters" + (lines.length > 1 ? " two" : "") }, ...lines.map((l) => h("span", { "data-text": l }, l)));
     if (fitter) fitter.observe(el);
     return el;
   }
@@ -292,7 +292,14 @@
       width(lo);
     }
   }
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => document.querySelectorAll(".letters").forEach(fit));
+  const refit = () => document.querySelectorAll(".letters").forEach(fit);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(refit);
+    document.fonts.addEventListener && document.fonts.addEventListener("loadingdone", refit);   // another style's lettering
+  }
+  window.addEventListener("marquee:style", () => requestAnimationFrame(() => { refit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit); }));
+  /** Moving parts some styles add to the sign (needles, a tuning dial). Hidden in the others. */
+  const decor = () => h("span", { class: "decor", "aria-hidden": "true" }, h("i"), h("i"), h("i"));
 
   let signsKey = "";
   function renderSigns() {
@@ -303,7 +310,7 @@
     if (key === signsKey) return;
     signsKey = key;
     $("#signs").replaceChildren(...(live.length ? live.map(sign) : [h("div", { class: "sign" },
-      h("div", { class: "face" }, letters("Nothing on"), h("span", { class: "sign-note" }, S.activities.length ? "Pick something to start" : "Add an activity in Settings")))]));
+      h("div", { class: "face" }, letters("Nothing on"), h("span", { class: "sign-note" }, S.activities.length ? "Pick something to start" : "Add an activity in Settings"), decor()))]));
   }
   function sign(e) {
     const a = actById(e.current), busy = isBusy(e) || e.phase === "fix" && e.status !== "error";
@@ -314,7 +321,7 @@
       h("button", { class: "face", type: "button", "aria-label": `${a.name}. ${note}. Open the remote`, onclick: () => {
         if (e.room !== S.room) S.sheetRoom = e.room;
         usesRemote(a) ? window.Marquee.remote.open(null) : openSheet();
-      } }, letters(a.name), h("span", { class: "sign-note" }, note)));
+      } }, letters(a.name), h("span", { class: "sign-note" }, note), decor()));
     return h("div", { class: "sign-block" },
       S.room === ALL && roomsOn() ? h("div", { class: "room-head" }, h("span", { class: "rh-ico" }, roomIcon(e.room)), roomLabel(e.room)) : null,
       el,

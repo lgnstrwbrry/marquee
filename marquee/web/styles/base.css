@@ -1,0 +1,107 @@
+/* What the material styles share. Loaded after style.css, before the style's own file, and only when
+   one of them is picked. A style's file sets the variables below, then adds what is special to it. */
+:root {
+  --font: system-ui, sans-serif; --display: var(--font); --display-w: 700; --sign-font: var(--display); --sign-w: 400;
+  --page: none;                                       /* the room: wood, corduroy, metal */
+  --panel: var(--raised); --panel-shadow: none;       /* groups of controls, settings, dialogs */
+  --key: var(--raised); --key-ink: var(--text); --key-shadow: none; --key-r: 10px;   /* buttons */
+  --go: var(--key); --go-ink: var(--key-ink);         /* Fix */
+  --hot: var(--key); --hot-ink: var(--red);           /* Turn off */
+  --lit: var(--accent); --lit-ink: var(--on-accent); --lit-shadow: none;   /* on, chosen, the main button */
+  --well: var(--raised);                              /* what a joined switch slides in */
+  --row: var(--raised); --row-shadow: none; --row-r: var(--r-panel);
+  --press: rgba(255, 255, 255, .16);
+}
+body { font-family: var(--font); font-synthesis: none; }
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100lvh; z-index: -1; pointer-events: none; background: var(--page); }
+.top { background: var(--page); background-position-x: calc(-1 * var(--rail, 0px)); }
+.tabs { background: var(--tabs, var(--bg)); border-color: var(--tabs-line, var(--line)); }
+.now { flex: 0 1 auto; max-width: 46%; }
+.room-pill { flex-shrink: 0; max-width: 60%; }
+.now, .room-head, .eyebrow { color: var(--text); }
+#view-activities .room-head { margin-top: 18px; }
+
+:is(.brand h1, .room-pill, .act .name, .dev-name, .np-title, .sheet h2, .msheet h2, .modal-card h2, .ed-head h2, .log-head h2, .flabel.big) { font-family: var(--display); font-weight: var(--display-w); letter-spacing: 0; }
+.letters { text-transform: none; overflow: visible; align-items: flex-start; }
+.letters span { position: relative; font-family: var(--sign-font); font-weight: var(--sign-w); letter-spacing: 0; line-height: 1.08; }
+
+/* -- the sign: each style builds its own on these bones */
+.sign, .sign.on { background: none; box-shadow: none; padding: 0; }
+:root .sign::before, :root .sign::after { content: none; animation: none; opacity: 1; background: none; }
+:root .sign .face, :root .sign.on .face, :root .sign.busy .face, :root .sign.error .face { position: relative; background: none; box-shadow: none; color: var(--ink); text-align: left; min-height: 0; padding: 18px 20px; }
+:root .sign .letters { opacity: 1; }
+.sign-note { font-weight: 600; font-size: 16px; }
+.sign.error .sign-note { color: var(--red); }
+.sign-acts { gap: 14px; margin-top: 16px; }
+.sign-acts .ghost { min-height: 50px; font-size: 17px; }
+.signs { gap: 26px; margin-bottom: 18px; }
+.plate, .plate.lit { background: none; box-shadow: none; color: var(--text); padding: 0; }
+.plate .letters span { --fs: 34px; }
+.plate .letters.two span { --fs: 21px; }
+
+/* -- buttons */
+:is(.ghost, .small, .add, .off-all, .rchip, .quick button, .cmds button, .cmds select),
+:is(.sheet, .msheet, .modal-card, .card-form, .list, .fx-row, .steps-ed, .fx-chips) :is(.ghost, .small, .rchip) {
+  background: var(--key); color: var(--key-ink); box-shadow: var(--key-shadow); border-radius: var(--key-r); font-weight: 700;
+}
+:is(.sign-acts, .remote-acts) .ghost:not(.danger), .remote-head > .ghost { background: var(--go); color: var(--go-ink); }
+:is(.ghost, .small).danger, .off-all { background: var(--hot) !important; color: var(--hot-ink) !important; }
+:is(.primary, .ibig.play, .pwr.on, .kb-banner, .rchip.on, .seg button.on, .mute.on) { background: var(--lit); color: var(--lit-ink); box-shadow: var(--lit-shadow); }
+.fx-chips .rchip { background: var(--key); color: var(--key-ink); }
+.primary { border-radius: var(--key-r); }
+.pwr:not(.on) { background: var(--key); color: var(--key-ink); box-shadow: var(--key-shadow); }
+.pwr:is(.warming, .cooling) { background: var(--raised-2); color: var(--accent); }
+.rpicker { padding-top: 2px; padding-bottom: 10px; margin-bottom: -10px; }
+.seg { background: var(--well); }
+.seg button { color: var(--muted); }
+:is(.ghost, .small, .add, .off-all, .rchip, .quick button, .cmds button, .rbtn, .primary, .ibig.play, .pwr):active { transform: translateY(1px); filter: brightness(.9); }
+.quick button:active, .cmds button:active { background: var(--key); color: var(--key-ink); }
+
+/* -- panels */
+:is(.list, .card-form, .vol-wrap, .np, .modal-card, .sheet, .msheet, .dev, .empty, .banner, .log) { background: var(--panel); box-shadow: var(--panel-shadow); }
+.remote .col > .vol { background: var(--panel); box-shadow: var(--panel-shadow); }
+:is(.sheet, .msheet, .modal-card) { background: var(--sheet, var(--panel)); }
+.banner.bad { box-shadow: inset 0 0 0 2px var(--red); }
+.empty { border-radius: var(--r-panel); color: var(--text); }
+.log { border-radius: var(--r-panel); padding: 4px 16px; }
+.log li:last-child { border: 0; }
+.devices { gap: 12px; }
+.dev { padding: 14px; border: 0; border-radius: var(--r-panel); }
+.vol-wrap .vol { background: none; box-shadow: none; }
+.actions.sticky { box-shadow: 0 6px 18px rgba(0, 0, 0, .5); border-radius: calc(var(--key-r) + 6px); gap: 6px; }
+@media (max-width: 360px) { .actions.sticky :is(.ghost, .primary) { padding-left: 10px !important; padding-right: 10px !important; font-size: 14px !important; } .rrow { gap: 5px; } .rbtn { font-size: 9.5px !important; letter-spacing: -.04em; } }
+.actions.sticky :is(.ghost, .primary) { padding-left: 14px; padding-right: 14px; font-size: 15px; }
+
+/* -- the activities */
+.lineup { gap: 10px; }
+.act { position: relative; border: 0; min-height: 80px; padding: 10px 18px; border-radius: var(--row-r); background: var(--row); box-shadow: var(--row-shadow); color: var(--text); }
+.act:active { background: var(--row); box-shadow: var(--row-shadow); filter: brightness(.9); }
+.act .name { font-size: 22px; line-height: 1.15; }
+.act .desc, .act .room-tag { font-size: 15px; font-weight: 500; }
+.act.current .ico, .act.current .name { color: inherit; }
+.off-all { min-height: 54px; }
+
+/* -- the remote */
+.rrow { background: none; border-radius: 0; gap: 8px; overflow: visible; }
+.rbtn { background: var(--key); color: var(--key-ink); box-shadow: var(--key-shadow); border-radius: var(--key-r); min-width: 0; font-weight: 600; font-size: 12px; font-stretch: normal; letter-spacing: -.02em; }
+.rbtn svg { color: inherit; }
+.rbtn:active, .rbtn:active svg { background: var(--key); color: var(--key-ink); }
+.rbtn:active svg { background: none; }
+.touchpad { background: var(--panel); box-shadow: var(--panel-shadow); }
+.d.down, .d.left, .d.right { transform: none; }
+.d.down svg { transform: rotate(180deg); }
+.d.left svg { transform: rotate(-90deg); }
+.d.right svg { transform: rotate(90deg); }
+.d:active { background: var(--press); color: inherit; }
+.d.ok { background: var(--lit); color: var(--lit-ink); }
+.d.ok:active, .round:active { filter: brightness(.88); }
+.round:active { background: none; color: inherit; }
+.vol-num { font-weight: 700; font-stretch: normal; }
+.vol-read { position: relative; }
+/* The volume track is drawn by the style. The knob is wide and clear so a thumb can find it; the
+   style paints the needle or cap inside. --at is where its middle sits. */
+input.vol-slider { --at: calc(22px + var(--v, 0) * (100% - 44px)); height: 48px; }
+input.vol-slider::-webkit-slider-thumb { width: 44px; height: 44px; margin-top: 0; border-radius: 0; background: none; }
+input.vol-slider::-moz-range-thumb { width: 44px; height: 44px; border-radius: 0; background: none; }
+
+@media (min-width: 900px) { .plate .letters span { --fs: 42px; } .plate .letters.two span { --fs: 24px; } .theme-pick .letters span { --fs: 21px; } }

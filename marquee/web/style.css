@@ -110,6 +110,8 @@ main { padding: 4px 20px calc(var(--tab-h) + var(--safe-b) + 28px); max-width: 7
 .signs { display: flex; flex-direction: column; gap: 22px; margin-bottom: 14px; }
 .sign-block .room-head { margin: 0 0 8px; }
 
+.decor, .gauge { display: none; }
+
 /* ---------------------------------------------------------------- activities */
 .lineup { display: flex; flex-direction: column; }
 .act {
@@ -469,6 +471,13 @@ code.tok { display: block; margin-top: 6px; padding: 10px; background: var(--bg)
 .theme-pick .bits b { height: 14px; border-radius: 7px; background: var(--t-accent); }
 .theme-pick.on { box-shadow: 0 0 0 3px var(--raised), 0 0 0 5.5px var(--accent); }
 
+/* Styles: a small picture of each */
+.styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 14px 12px; }
+.style-pick { display: flex; flex-direction: column; gap: 8px; text-align: center; font-size: 14px; font-weight: 600; line-height: 1.2; }
+.style-pick img { display: block; width: 100%; height: auto; aspect-ratio: 195 / 260; object-fit: cover; object-position: top; border-radius: var(--r-ctl); background: var(--raised-2); }
+.style-pick.on { color: var(--accent); }
+.style-pick.on img { box-shadow: 0 0 0 3px var(--raised), 0 0 0 5.5px var(--accent); }
+
 /* Lights out keeps pictures in the red too, so nothing spoils your night vision. */
 [data-theme="lightsout"] :is(.np-art, .ico, .dev-ico, .lico, .icon-pick, .rh-ico, .rl-ico, .fx-ico):has(img) { background: #b8281c; }
 [data-theme="lightsout"] :is(.np-art img, .ico-img, .icon-pick img) { filter: grayscale(1); mix-blend-mode: multiply; }
@@ -508,6 +517,6 @@ code.tok { display: block; margin-top: 6px; padding: 10px; background: var(--bg)
 @media (max-width: 899px) { .remote .col { display: contents; } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }   /* not a short duration: that would make every change of size a transition, and fit() measures sizes */
   .st.running, .st.retrying { border-color: var(--accent); }
 }

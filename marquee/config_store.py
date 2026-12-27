@@ -409,14 +409,20 @@ class ConfigStore:
         return self._commit(self._dump(doc), version)
 
     def set_theme(self, theme: str, version: str | None) -> str:
+        return self._set_look("theme", theme, version)
+
+    def set_style(self, style: str, version: str | None) -> str:
+        return self._set_look("style", style, version)
+
+    def _set_look(self, key: str, value: str, version: str | None) -> str:
         doc = self.doc()
         server = doc.get("server")
         if server is None:
             server = doc["server"] = CommentedMap()
-        if theme == "marquee":
-            server.pop("theme", None)
+        if value == "marquee":
+            server.pop(key, None)
         else:
-            server["theme"] = theme
+            server[key] = value
         return self._commit(self._dump(doc), version)
 
     def reorder(self, section: str, ids: list[str], version: str | None) -> str:

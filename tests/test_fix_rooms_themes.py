@@ -81,7 +81,18 @@ def test_room_icon_and_theme_round_trip(client):
     assert client.get("/api/status").json()["theme"] == "velvet"
     assert client.put("/api/config/theme", json={"theme": "pink"}).status_code == 400
 
+    # the style is separate from the colour theme, and the default isn't written down
+    assert client.get("/api/status").json()["style"] == "marquee"
+    assert client.put("/api/config/style", json={"style": "70s"}).status_code == 200
+    s = client.get("/api/status").json()
+    assert (s["style"], s["theme"]) == ("70s", "velvet")
+    assert client.put("/api/config/style", json={"style": "40s"}).status_code == 400
+    assert client.put("/api/config/style", json={"style": "marquee"}).status_code == 200
+    assert "style:" not in client.get("/api/config/raw").json()["text"]
+
 
 def test_bad_theme_in_config_is_rejected(tmp_path):
     with pytest.raises(ConfigError):
         parse_config("server: {theme: plaid}\n", env={})
+    with pytest.raises(ConfigError):
+        parse_config("server: {style: 40s}\n", env={})

@@ -1,0 +1,67 @@
+/* 1960s: a teak radio cabinet. Brass trim, speaker cloth, ivory knobs, and a tuning dial that lights up. */
+@font-face { font-family: "Yellowtail"; src: url("yellowtail.woff2") format("woff2"); font-display: swap; }
+/* Josefin Sans, moved down to sit in the middle of a button (and renamed, as its licence asks) */
+@font-face { font-family: "Marquee Dial Sans"; src: url("dial-sans.woff2") format("woff2"); font-weight: 100 700; font-display: swap; }
+:root {
+  --font: "Marquee Dial Sans", "Century Gothic", system-ui, sans-serif; --display-w: 600; --sign-font: "Yellowtail", cursive;
+  --page: url("teak.webp") 0 0 / 512px 512px;
+  --brass: linear-gradient(160deg, #f0d694, #a97b32 45%, #e6c67c 70%, #7f5a20);
+  --ivory: linear-gradient(#f3e8cf, #cfb88b);
+  --knob: radial-gradient(circle at 38% 28%, #fbf3e0, #e0cda6 55%, #b59a6a);
+  --cloth: repeating-linear-gradient(0deg, rgba(60, 38, 12, .55) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(255, 240, 200, .35) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(50, 32, 12, .45) 0 2px, transparent 2px 13px), linear-gradient(#9a8154, #9a8154);
+  --glass: linear-gradient(#1f160c, #120c06); --glass-in: inset 0 0 26px rgba(255, 180, 80, .22), inset 0 4px 10px rgba(0, 0, 0, .8);
+  --panel: linear-gradient(#35190b, #26120700), #261207; --panel-shadow: inset 0 0 0 2px rgba(201, 156, 74, .55), 0 10px 20px rgba(20, 6, 0, .4);
+  --key: var(--ivory); --key-ink: #4a2410; --key-shadow: 0 4px 8px rgba(20, 6, 0, .5), inset 0 1.5px 0 rgba(255, 255, 255, .7); --key-r: 8px;
+  --hot: linear-gradient(#c4452a, #9c2c14); --hot-ink: #fff4e0;
+  --lit: linear-gradient(#ffe0a0, #e0a844); --lit-ink: #3a1c08;
+  --well: #2e170a; --tabs: #2e170a; --tabs-line: #c99c4a; --r-panel: 12px; --press: rgba(74, 36, 16, .2);
+  /* dial marks: a short one every 2.5%, a long one every 12.5% */
+  --marks: linear-gradient(90deg, #ffd58a 1.5px, transparent 1.5px) 0 100% / 2.5% 9px repeat-x, linear-gradient(90deg, #ffd58a 2px, transparent 2px) 0 100% / 12.5% 17px repeat-x;
+}
+.tabs { border-top-width: 2px; }
+.act { background: none; box-shadow: none; border-radius: 0; padding: 8px 2px 14px; border-bottom: 2px solid rgba(214, 170, 90, .55); grid-template-columns: 60px 1fr auto; text-shadow: 0 1px 2px rgba(30, 10, 0, .8); }
+.act:active { background: none; box-shadow: none; }
+.lineup { gap: 4px; }
+.act .name { font-size: 24px; }
+.act .state { font-size: 16px; font-weight: 700; }
+.act .ico { width: 58px; height: 58px; border-radius: 50%; border: 5px solid transparent; color: #4a2410; background: var(--knob) padding-box, var(--brass) border-box; box-shadow: 0 5px 10px rgba(20, 6, 0, .5); }
+.act .ico svg { width: 26px; height: 26px; }
+.act.current .ico { color: #a12e12; }
+
+.sign, .sign.on { padding: 18px; border: 5px solid transparent; border-radius: 16px; background: var(--cloth), var(--brass); background-clip: padding-box, padding-box, padding-box, padding-box, border-box; background-origin: padding-box, padding-box, padding-box, padding-box, border-box; box-shadow: 0 14px 26px rgba(20, 6, 0, .5); }
+:root .sign .face, :root .sign.on .face, :root .sign.busy .face, :root .sign.error .face { border-radius: 9px; border: 3px solid #cda252; background: var(--glass); box-shadow: var(--glass-in); padding: 12px 18px 48px; overflow: hidden; }
+.sign .letters span { --fs: 66px; }
+.sign .letters.two span { --fs: 46px; }
+:root .sign:not(.on, .busy, .error) .letters span { --fs: 46px; color: #b39a6d; }
+.sign:is(.on, .busy) .letters { text-shadow: 0 0 20px rgba(255, 190, 90, .75); }
+.sign-note { color: #ffd58a; margin-top: 4px; }
+.decor { display: block; position: absolute; left: 16px; right: 16px; bottom: 9px; height: 30px; background: var(--marks); opacity: .4; }
+.sign:is(.on, .busy) .decor { opacity: 1; }
+.decor i { display: none; }
+.decor i:first-child { display: block; position: absolute; left: 1%; top: -4px; bottom: -4px; width: 3.5px; margin-left: -1px; background: #ff4b33; transition: left .8s ease; }
+.sign.on .decor i:first-child { left: 42%; }
+.sign.busy .decor i:first-child { animation: tune 1.8s ease-in-out infinite alternate; }
+@keyframes tune { from { left: 4%; } to { left: 95%; } }
+
+.plate .letters span { font-family: var(--sign-font); --fs: 42px; text-shadow: 0 2px 3px rgba(30, 10, 0, .7); }
+.plate .letters.two span { --fs: 26px; }
+.dpad { border: 8px solid transparent; background: var(--cloth), var(--brass); background-clip: padding-box, padding-box, padding-box, padding-box, border-box; background-origin: padding-box, padding-box, padding-box, padding-box, border-box; box-shadow: 0 16px 28px rgba(20, 6, 0, .5), inset 0 8px 24px rgba(40, 20, 0, .6); }
+.d { width: 68px; height: 68px; background: rgba(236, 222, 192, .88); color: #2e1506; }
+.d.up { top: 7px; left: 90px; } .d.down { bottom: 7px; left: 90px; } .d.left { left: 7px; top: 90px; } .d.right { right: 7px; top: 90px; }
+.d:active { background: #fff; }
+.d.ok { top: 77px; left: 77px; width: 94px; height: 94px; border: 6px solid transparent; background: var(--knob) padding-box, var(--brass) border-box; color: #4a2410; font-size: 22px; box-shadow: 0 8px 14px rgba(20, 6, 0, .55); }
+.round { width: 64px; height: 64px; margin: auto; border-radius: 50%; border: 5px solid transparent; background: var(--knob) padding-box, var(--brass) border-box; color: #4a2410; box-shadow: 0 5px 10px rgba(20, 6, 0, .5); }
+.round:active { background: var(--knob) padding-box, var(--brass) border-box; color: #4a2410; }
+.vol-num { color: #ffd58a; font-size: 38px; }
+.vol-slide { padding: 4px 12px 2px; gap: 4px; }
+input.vol-slider::-webkit-slider-runnable-track { height: 44px; border-radius: 7px; background: linear-gradient(90deg, #ffd58a 1.5px, transparent 1.5px) 22px 78% / calc((100% - 46px) / 40) 9px repeat-x, var(--glass); box-shadow: var(--glass-in), 0 0 0 2px #cda252; }
+input.vol-slider::-moz-range-track { height: 44px; border-radius: 7px; background: linear-gradient(90deg, #ffd58a 1.5px, transparent 1.5px) 22px 78% / calc((100% - 46px) / 40) 9px repeat-x, var(--glass); box-shadow: var(--glass-in), 0 0 0 2px #cda252; }
+input.vol-slider::-webkit-slider-thumb { background: linear-gradient(#ff4b33, #ff4b33) center / 4px 90% no-repeat; }
+input.vol-slider::-moz-range-thumb { background: linear-gradient(#ff4b33, #ff4b33) center / 4px 90% no-repeat; }
+
+/* Now playing: a printed card */
+.np { --text: #3e1d0b; --muted: #6b4526; --accent: #a8321a; --on-accent: #fff4e0; --raised-2: #c9b184; --lit: #4a2410; --lit-ink: #ffe6b4; color: var(--text); background: linear-gradient(#f0e4c9, #dbc79d); box-shadow: 0 12px 22px rgba(20, 6, 0, .45); }
+.np::before { display: none; }
+.np-art { border: 3px solid #cda252; border-radius: 4px; }
+.np :is(.np-sub, .np-times) { opacity: 1; font-weight: 600; }
+.np-note .ghost { background: var(--hot); color: var(--hot-ink); }

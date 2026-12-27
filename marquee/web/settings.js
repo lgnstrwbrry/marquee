@@ -367,14 +367,42 @@
     return h("div", { class: "stack" }, appearanceCard(), info);
   }
 
-  // Colour theme: each phone can pick its own; one choice can also become everyone's default.
+  // Style and colour theme: each phone can pick its own; one choice can also become everyone's default.
   function appearanceCard() {
     const T = window.MarqueeTheme;
-    const wrap = h("div", { class: "stack" });
+    const wrap = h("div", { class: "stack" }), version = document.documentElement.dataset.version || "";
+    const drawStyles = () => {
+      const def = (M.S && M.S.style) || "marquee", mine = T.myStyle(), cur = T.currentStyle();
+      const label = (k) => (T.STYLES[k] || T.STYLES.marquee).label;
+      put(styles,
+        h("div", { class: "flabel" }, "Style"),
+        h("div", { class: "styles", role: "radiogroup", "aria-label": "Style" },
+          ...Object.entries(T.STYLES).map(([k, s]) => h("button", {
+            type: "button", role: "radio", "aria-checked": String(cur === k), class: "style-pick" + (cur === k ? " on" : ""),
+            onclick: () => { T.setMyStyle(k === def ? null : k); drawStyles(); draw(); },
+          }, h("img", { src: `styles/${k}.webp?v=${version}`, alt: "", loading: "lazy", width: "195", height: "260" }), s.label))),
+        h("p", { class: "fhelp" }, mine
+          ? `This phone uses ${label(mine)}. Phones that haven't picked one use ${label(def)}.`
+          : `This phone follows the default for every phone: ${label(def)}.`),
+        cur !== def
+          ? h("button", { type: "button", class: "ghost", onclick: async () => {
+              try {
+                await api("/api/config/style", "PUT", { style: cur, version: cfg.version });
+                M.S.style = cur; T.setDefaultStyle(cur); T.setMyStyle(null);
+                toast(`${label(cur)} is now the style for every phone`); await load(true); drawStyles();
+              } catch (e) { toast(e.message, true); }
+            } }, `Use ${label(cur)} on every phone`)
+          : null);
+    };
+    const styles = h("div", { class: "stack" }), colours = h("div", { class: "stack" });
+    wrap.append(styles, colours);
     const draw = () => {
+      // The other styles bring their own colours.
+      if (T.currentStyle() !== "marquee") return put(colours, h("p", { class: "fhelp" }, "Color themes go with the Marquee style."));
       const def = (M.S && M.S.theme) || "marquee", mine = T.mine(), cur = T.current();
       const label = (k) => (T.THEMES[k] || T.THEMES.marquee).label;
-      put(wrap,
+      put(colours,
+        h("div", { class: "flabel" }, "Color theme"),
         h("div", { class: "themes", role: "radiogroup", "aria-label": "Colour theme" },
           ...Object.entries(T.THEMES).map(([k, t]) => h("button", {
             type: "button", role: "radio", "aria-checked": String(cur === k), "aria-label": t.label, class: "theme-pick" + (cur === k ? " on" : ""),
@@ -396,7 +424,7 @@
             } }, `Use ${label(cur)} on every phone`)
           : null);
     };
-    draw();
+    drawStyles(); draw();
     return card("Appearance", wrap);
   }
 

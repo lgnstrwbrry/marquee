@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .activities import ActivityEngine, ActivityError
 
-from .config import THEMES, AppConfig, ConfigError, load_yaml, substitute_env
+from .config import STYLES, THEMES, AppConfig, ConfigError, load_yaml, substitute_env
 from .config_store import ConfigStore, VersionConflict
 from .controls import effective_controls
 from .icons import DEFAULT_DEVICE_ICONS, ICON_SET, IconError, IconStore
@@ -141,6 +141,7 @@ class Controller:
             "rooms": self.config.room_names(),
             "room_icons": self.config.room_icons(),
             "theme": self.config.server.theme,
+            "style": self.config.server.style,
             "activity": self.engine.snapshot(),
             "activities": self.activities(),
             "devices": self.devices.snapshot(),
@@ -431,6 +432,14 @@ def create_app(config_path: str | Path | None = None, config: AppConfig | None =
         if theme not in THEMES:
             raise HTTPException(400, f"theme must be one of {THEMES}")
         return await applied(store().set_theme(theme, body.get("version")))
+
+    @app.put("/api/config/style", dependencies=auth)
+    async def set_style(body: dict[str, Any] = Body(...)):
+        """Default style for every phone that hasn't picked its own."""
+        style = str(body.get("style", ""))
+        if style not in STYLES:
+            raise HTTPException(400, f"style must be one of {STYLES}")
+        return await applied(store().set_style(style, body.get("version")))
 
     @app.post("/api/config/reorder", dependencies=auth)
     async def reorder(body: dict[str, Any] = Body(...)):
